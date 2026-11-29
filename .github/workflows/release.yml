@@ -790,7 +790,7 @@ jobs:
   # (tests/libcxxabi-suite-test.sh); publish waits for them. Under Rosetta on
   # macos-26 the build jobs prove the same shape against a modern libc++abi and dyld, which neither
   # bug needs to show itself. The guest has no Command Line Tools: every compile in it is the clang22
-  # just installed, which needs Longboat's sdk109 (`longboat sdk install 10.9`) before its pkg installs. A
+  # just installed, which needs Longboat's sdk10-9 (`longboat sdk install 10.9`) before its pkg installs. A
   # test's 77, its skip, is a failure here.
   on-mavericks:
     needs: [build-cross, build-native]

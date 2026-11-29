@@ -1,0 +1,1 @@
+Both toolchains now use Longboat's renamed Mac OS X 10.9 SDK, sdk10-9, instead of sdk109; install it with sudo longboat sdk install 10.9 (Longboat 20261129.1 or later).

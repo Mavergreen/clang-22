@@ -6,4 +6,4 @@
 set -- --product "clang${CLANG_LINE}" --name "Clang ${CLANG_LINE} for Mavericks" \
   --group clang --line "$CLANG_LINE" --version "$VER" \
   --exclude "bin/clang-${CLANG_LINE}" --exclude bin/clang.cfg --exclude bin/clang++.cfg --exclude bin/portable-ld --exclude bin/strip --exclude bin/lipo --exclude bin/setup-sdk \
-  --requires sdk109
+  --requires sdk10-9

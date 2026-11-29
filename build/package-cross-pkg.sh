@@ -31,7 +31,7 @@ scr="$STAGING_OUT/pkg-scripts-cross"; rm -rf "$scr"
 set -- --stage "$PKGROOT" --product "clang${CLANG_LINE}-cross" --name "Clang ${CLANG_LINE} cross toolchain for Mavericks" \
   --group clang --line "${CLANG_LINE}-cross" --version "$VER" \
   --exclude "bin/clang-${CLANG_LINE}" --exclude bin/clang.cfg --exclude bin/clang++.cfg --exclude bin/portable-ld --exclude bin/strip --exclude bin/lipo --exclude bin/setup-sdk \
-  --requires sdk109 --scripts-out "$scr"
+  --requires sdk10-9 --scripts-out "$scr"
 if [ -n "$UPD_APP" ] && [ -d "$UPD_APP" ]; then
   set -- "$@" --updater-app "$UPD_APP"
 else

@@ -1,0 +1,1 @@
+After updating clang22, remove the old SDK with sudo mavergreen uninstall sdk109; it refuses while an older clang22 still uses sdk109, so update first.

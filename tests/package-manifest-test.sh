@@ -62,22 +62,22 @@ for p in "$DIST"/mavericks-clang-*-native-*.pkg "$DIST"/mavericks-clang-*-cross-
     || fail "$(basename "$p"): the base component comes first"
   for comp in "$x"/*.pkg; do (cd "$V" && gzip -dc "$comp/Payload" | cpio -id --quiet); done
   if grep -q 'var/clang' "$x"/mavericks-clang-*-component.pkg/Scripts/postinstall; then
-    fail "$(basename "$p"): the postinstall creates no var/ SDKs directory; Longboat's sdk109 holds the SDK"
+    fail "$(basename "$p"): the postinstall creates no var/ SDKs directory; Longboat's sdk10-9 holds the SDK"
   fi
   pre="$(ls "$x"/mavericks-clang-*-component.pkg/Scripts/preinstall)"
   E="$W/empty-vol-$(basename "$p")"; mkdir -p "$E"
-  # The toolchains need the SDK, not Longboat itself: they require Longboat's sdk109, which
+  # The toolchains need the SDK, not Longboat itself: they require Longboat's sdk10-9, which
   # `longboat sdk install 10.9` installs, and a volume with Longboat but no SDK is refused.
   mkdir -p "$E/usr/local/mavergreen/longboat"; : > "$E/usr/local/mavergreen/longboat/mavergreen.plist"
-  if sh "$pre" x x "$E" > "$W/pre.out" 2>&1; then fail "$(basename "$p"): the preinstall refuses a volume without Longboat's sdk109"; fi
-  grep -q 'sdk109.*longboat' "$W/pre.out" || { cat "$W/pre.out"; fail "$(basename "$p"): the refusal names sdk109 and where Longboat is"; }
-  mkdir -p "$E/usr/local/mavergreen/sdk109"; : > "$E/usr/local/mavergreen/sdk109/mavergreen.plist"
-  sh "$pre" x x "$E" > "$W/pre.out" 2>&1 || { cat "$W/pre.out"; fail "$(basename "$p"): the preinstall proceeds once sdk109 is installed"; }
+  if sh "$pre" x x "$E" > "$W/pre.out" 2>&1; then fail "$(basename "$p"): the preinstall refuses a volume without Longboat's sdk10-9"; fi
+  grep -q 'sdk10-9.*longboat' "$W/pre.out" || { cat "$W/pre.out"; fail "$(basename "$p"): the refusal names sdk10-9 and where Longboat is"; }
+  mkdir -p "$E/usr/local/mavergreen/sdk10-9"; : > "$E/usr/local/mavergreen/sdk10-9/mavergreen.plist"
+  sh "$pre" x x "$E" > "$W/pre.out" 2>&1 || { cat "$W/pre.out"; fail "$(basename "$p"): the preinstall proceeds once sdk10-9 is installed"; }
 done
 grep -q 'os-version min="11.0"' "$W"/x-mavericks-clang-*-cross-*.pkg/Distribution || fail "the cross archive's floor is 11.0 (R3)"
 N="clang$CLANG_LINE"; X="clang$CLANG_LINE-cross"
-[ "$(readlink "$V/usr/local/mavergreen/$N/SDKs")" = "../sdk109/SDKs" ] || fail "the native tree's SDKs is a link into Longboat's sdk109, where the pinned SDK is installed"
-[ "$(readlink "$V/usr/local/mavergreen/$X/SDKs")" = "../sdk109/SDKs" ] || fail "the cross tree's SDKs is a link into Longboat's sdk109 too"
+[ "$(readlink "$V/usr/local/mavergreen/$N/SDKs")" = "../sdk10-9/SDKs" ] || fail "the native tree's SDKs is a link into Longboat's sdk10-9, where the pinned SDK is installed"
+[ "$(readlink "$V/usr/local/mavergreen/$X/SDKs")" = "../sdk10-9/SDKs" ] || fail "the cross tree's SDKs is a link into Longboat's sdk10-9 too"
 pb() { /usr/libexec/PlistBuddy -c "Print :$2" "$V/usr/local/mavergreen/$1/mavergreen.plist"; }
 [ "$(pb "$N" group)/$(pb "$N" line)" = "clang/$CLANG_LINE" ] || fail "$N is group clang, line $CLANG_LINE"
 [ "$(pb "$X" group)/$(pb "$X" line)" = "clang/$CLANG_LINE-cross" ] || fail "$X is group clang, line $CLANG_LINE-cross"
