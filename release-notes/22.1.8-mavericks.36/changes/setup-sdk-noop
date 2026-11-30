@@ -1,0 +1,1 @@
+Running setup-sdk again on a toolchain whose SDKs already links to the sdk10-9 product now succeeds without changing anything; a real SDK directory is still never replaced.

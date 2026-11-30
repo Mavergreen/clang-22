@@ -62,6 +62,24 @@ with tempfile.TemporaryDirectory(prefix='linux assembly ') as t:
     extra.unlink()
     header.write_text('corrupted header')
     assert not run(False), 'reused SDK header corruption accepted'
+    header.write_text('pinned header')
+    assert run(True)
+    # SDKs linked to an SDK product, as fetch_clang22.sh wires ../sdk10-9/SDKs: a second setup is a no-op.
+    import shutil
+    shutil.rmtree(out/'SDKs')
+    product=t/'sdk10-9/SDKs';(product/'MacOSX10.9.sdk/usr/lib').mkdir(parents=True)
+    (product/'MacOSX10.9.sdk/SDKSettings.plist').write_bytes(plistlib.dumps({'Version':'10.9'}))
+    (product/'MacOSX10.9.sdk/usr/lib/libSystem.dylib').write_text('stub')
+    (out/'SDKs').symlink_to(product,target_is_directory=True)
+    assert run(True), 'an SDKs already linked to the sdk10-9 product refused'
+    assert (out/'SDKs').is_symlink() and os.readlink(out/'SDKs')==str(product), 'the product link was replaced'
+    assert not (product/'MacOSX10.9.sdk').is_symlink(), 'the product SDK was replaced'
+    (product/'MacOSX10.9.sdk/SDKSettings.plist').write_bytes(plistlib.dumps({'Version':'11.3'}))
+    assert not run(False), 'an SDKs linked to a product without a 10.9 SDK accepted'
+    # A real SDK directory in a real SDKs is still never replaced.
+    (out/'SDKs').unlink();(out/'SDKs/MacOSX10.9.sdk').mkdir(parents=True)
+    assert not run(False), 'a real SDK directory replaced'
+    assert not (out/'SDKs/MacOSX10.9.sdk').is_symlink()
 
 print('PASS: assembly identity, target contents, linker and SDK setup')
 PY

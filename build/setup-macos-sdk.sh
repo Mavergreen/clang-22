@@ -19,8 +19,12 @@ grep -A1 '<key>Version</key>' "$SDK/SDKSettings.plist" 2>/dev/null | grep -q '<s
 here="$(cd "$(dirname "$0")/.." && pwd -P)"
 link="$here/SDKs/MacOSX10.9.sdk"
 if [ -L "$link" ] && [ "$(cd "$link" 2>/dev/null && pwd -P)" = "$SDK" ]; then echo "$link"; exit 0; fi
+# platform: an SDKs that links to an SDK product (the pkgs, fetch_clang22.sh) is already set up: a
+#           second setup is a no-op, as long as that product holds a 10.9 SDK.
 if [ -L "$here/SDKs" ]; then
-  echo "setup-sdk: $here/SDKs is a link ($(readlink "$here/SDKs")): this is an installed toolchain, which uses the sdk10-9 product's SDK" >&2; exit 1
+  if grep -A1 '<key>Version</key>' "$link/SDKSettings.plist" 2>/dev/null | grep -q '<string>10\.9</string>' \
+     && [ -e "$link/usr/lib/libSystem.dylib" ]; then echo "$link"; exit 0; fi
+  echo "setup-sdk: $here/SDKs links to $(readlink "$here/SDKs"), which holds no Mac OS X 10.9 SDK" >&2; exit 1
 fi
 [ ! -e "$link" ] || [ -L "$link" ] || { echo "setup-sdk: refusing to replace the SDK directory $link" >&2; exit 1; }
 mkdir -p "$here/SDKs"

@@ -68,16 +68,31 @@ def verify_sdk(sdk, prefix):
                 raise ValueError('SDK contains files not present in the pinned archive')
 
 
+def is_sdk_109(sdk):
+    try:
+        with (sdk/'SDKSettings.plist').open('rb') as stream:
+            version=plistlib.load(stream).get('Version')
+    except (OSError,plistlib.InvalidFileException):
+        return False
+    return str(version)=='10.9' and (sdk/'usr/lib/libSystem.dylib').is_file()
+
+
 def setup(sdk):
     sdk=sdk.resolve(strict=True)
-    with (sdk/'SDKSettings.plist').open('rb') as stream:
-        version=plistlib.load(stream).get('Version')
-    if str(version)!='10.9' or not (sdk/'usr/lib/libSystem.dylib').is_file():
+    if not is_sdk_109(sdk):
         raise ValueError('expected the pinned MacOSX10.9.sdk from shipyard fetch_sdk.sh')
     prefix=Path(__file__).resolve().parent.parent
     verify_sdk(sdk,prefix)
-    directory=prefix/'SDKs';directory.mkdir(exist_ok=True)
+    directory=prefix/'SDKs'
     link=directory/'MacOSX10.9.sdk'
+    # spec: tests/linux-assembly-test.sh -- an SDKs that links to an SDK product (fetch_clang22.sh wires
+    #       ../sdk10-9/SDKs) is already set up, so a second setup is a no-op, not a refusal.
+    if directory.is_symlink():
+        if is_sdk_109(link):
+            print(link)
+            return
+        raise ValueError(f'{directory} links to {os.readlink(directory)}, which holds no Mac OS X 10.9 SDK')
+    directory.mkdir(exist_ok=True)
     if link.is_symlink() and link.resolve()==sdk:
         return
     if link.exists() and not link.is_symlink():
