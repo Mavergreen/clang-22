@@ -1,0 +1,168 @@
+name: PR48 Mavericks artifact replay
+
+on:
+  push:
+    branches: [diagnostics/pr48-mavericks-replay]
+    paths: [.github/workflows/pr48-mavericks-replay.yml]
+
+permissions:
+  actions: read
+  contents: read
+  packages: write
+
+jobs:
+  pr48-installed-mavericks-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: cd7d002ca094d9b2368dc11d3403d67dfddf5167
+          persist-credentials: false
+
+      - name: Verify PR, original run and artifact receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = Mavergreen/clang-22
+          test "$(git rev-parse HEAD)" = cd7d002ca094d9b2368dc11d3403d67dfddf5167
+          test "$(git rev-parse 'HEAD^{tree}')" = 432e16be2795249ee7d8d36ce55c1247074f378b
+          test "$(cat UPSTREAM_VERSION)" = 22.1.8
+          test "$(cat components/longboat/version)" = 20261130.3
+          test "$(cat components/recaulk/version)" = 20261201.1
+
+          root="repos/$GITHUB_REPOSITORY"
+          head=841a6c5646a84783cdcd8a07997301162ccf4db6
+          base=cea05e84deca361cb633c88e6615b8b3f2a7c657
+          merge=cd7d002ca094d9b2368dc11d3403d67dfddf5167
+          run=46609956871
+          gh api "$root/pulls/48" |
+            jq -e --arg head "$head" --arg base "$base" --arg merge "$merge" '
+              .state == "open" and .head.sha == $head and .base.sha == $base
+              and .merge_commit_sha == $merge' >/dev/null
+          gh api "$root/actions/runs/$run" |
+            jq -e --arg head "$head" --arg base "$base" '
+              .event == "pull_request" and .head_sha == $head and .run_attempt == 1
+              and any(.pull_requests[]; .number == 48 and .head.sha == $head and .base.sha == $base)' >/dev/null
+
+          mkdir -p dist evidence
+          fetch_pkg() {
+            local artifact="$1" variant="$2" archive_hash="$3" pkg="$4" pkg_hash="$5" info="$6" zip
+            zip="$RUNNER_TEMP/$variant.zip"
+            gh api "$root/actions/artifacts/$artifact" > "evidence/$variant.json"
+            jq -e --argjson id "$artifact" --argjson run "$run" --arg variant "$variant" \
+              --arg head "$head" --arg digest "sha256:$archive_hash" '
+                .id == $id and .name == $variant and .digest == $digest and (.expired | not)
+                and .workflow_run.id == $run and .workflow_run.repository_id == 1322945993
+                and .workflow_run.head_sha == $head' "evidence/$variant.json" >/dev/null
+            gh api "$root/actions/artifacts/$artifact/zip" > "$zip"
+            printf '%s  %s\n' "$archive_hash" "$zip" | sha256sum -c -
+            unzip -p "$zip" "$pkg" > "dist/$pkg"
+            printf '%s  %s\n' "$pkg_hash" "dist/$pkg" | sha256sum -c -
+            unzip -p "$zip" "$info" | tee "evidence/$info"
+            grep -Fx 'recaulk=20261201.1' "evidence/$info"
+            rm "$zip"
+          }
+          fetch_pkg 15474268526 variant-native \
+            608417a09a23a3f5021a9906634aa5c601da949f3a65d25be79faf2e8b99a94a \
+            mavericks-clang-22-native-22.1.8-mavericks.36.pkg \
+            ea4c616b2bbf21bcc79ccb2fc227ecbd14296105c6f295589ec4df084ddea302 build-info-native.txt
+          fetch_pkg 15471185618 variant-libcxx \
+            e900024c3bca862113e9948d9921bd256332d1b8a18d15407fc9eabe6b4d5b25 \
+            libcxx22-22.1.8-mavericks.36.pkg \
+            c24eee16b605b90db7c00553ba6cc461a3f13422f7111da7ea28a8e20f814a00 build-info-libcxx.txt
+          {
+            git rev-parse HEAD 'HEAD^{tree}'
+            printf 'source_run=%s\nsource_attempt=1\noriginal_guest_job=142565589754\npr_head=%s\n' "$run" "$head"
+            sha256sum dist/*.pkg
+          } | tee evidence/provenance.txt
+
+      - name: Supply the original Shipyard 1.0.999 scripts on the ephemeral runner
+        uses: Mavergreen/shipyard/.github/actions/install@v1.0.999
+
+      - name: Restore signed LLVM test inputs and pinned Longboat
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$SHIPYARD_VERSION" = 1.0.999
+          cp -R "$SHIPYARD_SCRIPTS" .shipyard-scripts
+          mkdir -p deps llvm-tests
+          sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" longboat 20261130.3 longboat-20261130.3.pkg deps
+          printf '%s  %s\n' c0a09f5d70fe90d7d6eea9fd3072dca721f58ccd6ddf04c6cff878641f0ace5d \
+            deps/longboat-20261130.3.pkg | sha256sum -c -
+
+          source_tree=llvm-project-22.1.8.src
+          tb="$source_tree.tar.xz"
+          gh release download llvmorg-22.1.8 --repo llvm/llvm-project \
+            --pattern "$tb" --pattern "$tb.sig" --dir "$RUNNER_TEMP"
+          export GNUPGHOME
+          GNUPGHOME=$(mktemp -d)
+          gpg --batch --import keys/llvm-release.asc
+          gpg --batch --status-fd=1 --verify "$RUNNER_TEMP/$tb.sig" "$RUNNER_TEMP/$tb" |
+            tee evidence/llvm-signature.txt
+          grep -F '[GNUPG:] VALIDSIG FFB3368980F3E6BB5737145A316C56D064CACBA5 ' evidence/llvm-signature.txt
+          printf '%s  %s\n' 922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888 \
+            "$RUNNER_TEMP/$tb" | sha256sum -c -
+          subset=$(mktemp -d)
+          tar -xJf "$RUNNER_TEMP/$tb" -C "$subset" "$source_tree/libcxxabi" \
+            "$source_tree/libcxx/test/support" "$source_tree/libcxx/src/include"
+          tar -cf "$RUNNER_TEMP/libcxxabi-tests.tar" -C "$subset/$source_tree" libcxxabi libcxx
+          sha256sum "$RUNNER_TEMP/libcxxabi-tests.tar" | tee evidence/regenerated-tar.sha256
+          tar -xf "$RUNNER_TEMP/libcxxabi-tests.tar" -C llvm-tests
+
+          python3 - <<'PY'
+          from pathlib import Path
+          from textwrap import dedent
+
+          workflow = Path(".github/workflows/release.yml").read_text()
+          job = workflow.split("\n  on-mavericks:\n", 1)[1].split("\n  # Before anything is published:", 1)[0]
+          guest = dedent(job.split("          run: |\n", 1)[1])
+          assert guest.startswith("sw_vers\n")
+          assert guest.count("\nmust env ") == 17
+          Path("guest.sh").write_text(guest)
+          suite = Path("llvm-tests/libcxxabi/test")
+          cases = {path.name.removesuffix(".pass.cpp") for path in suite.glob("*.pass.cpp")}
+          assert (suite / "incomplete_type.sh.cpp").is_file()
+          cases.add("incomplete_type")
+          expected = {line.split()[0] for raw in Path("tests/libcxxabi/expected.txt").read_text().splitlines()
+                      if (line := raw.partition("#")[0].strip())}
+          assert cases == expected and len(cases) == 68
+          print(f"Verified {len(cases)} LLVM suite case names")
+          PY
+          sh -n guest.sh
+          printf '%s  %s\n' 2fb74cb06a06cc8b3635c2f26d5dcf3ae15822efc4922292d79bd8b6b884c0af guest.sh |
+            sha256sum -c -
+
+      - name: Run the original 17 assertions in Mac OS X 10.9.5
+        id: guest
+        uses: Mavergreen/mavericks-vm@35e53668e0a6bc0a809ee031ca1d4a9a080293be
+        with:
+          image-key: ${{ secrets.MAVERICKS_VM_KEY }}
+          cpu: '4'
+          mem: '8192'
+          run: |
+            { sw_vers && uname -m; } | tee evidence/guest-platform.txt
+            test "$(sw_vers -productVersion)" = 10.9.5
+            test "$(uname -m)" = x86_64
+            if sh -e guest.sh > evidence/guest-assertions.log 2>&1; then
+              cat evidence/guest-assertions.log
+            else
+              result=$?
+              cat evidence/guest-assertions.log
+              exit "$result"
+            fi
+            pkgutil --pkg-info dev.mavergreen.clang.clang22 > evidence/guest-installed.txt
+            pkgutil --pkg-info dev.mavergreen.clang.libcxx22 >> evidence/guest-installed.txt
+            test "$(grep -cx 'version: 22.1.8-mavericks.36' evidence/guest-installed.txt)" = 2
+            cat evidence/guest-installed.txt
+
+      - name: Retain replay evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pr48-installed-mavericks-replay-evidence
+          path: evidence/
+          retention-days: 30
+          if-no-files-found: ignore
