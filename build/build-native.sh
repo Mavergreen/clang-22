@@ -1,5 +1,5 @@
 #!/bin/sh
-# platform: macOS-only -- cross-hosts the x86_64 toolchain with Apple clang and the staged cross clang against the pinned 10.9 SDK
+# platform: host-agnostic -- cross-hosts the x86_64 toolchain against the pinned 10.9 SDK
 # build-native.sh -- cross-HOST LLVM: produce an x86_64/10.9-HOSTED clang on an arm64 builder, using
 # the Phase-1 cross clang as the compiler. Only the host tools are cross-compiled; the x86_64/10.9
 # runtimes + polyfill assets are REUSED from the staged cross toolchain (identical target triple), so
@@ -24,6 +24,14 @@ SRC="$WORK/llvm-project-$LLVM_VERSION.src"
 # A no-op on the tree build-cross.sh patched; CI's native job unpacks a pristine one, which it patches.
 sh "$SHIPYARD_SCRIPTS/apply_patches.sh" "$SRC" "$REPO_ROOT/patches" || exit 1
 
+if [ "$(uname -s)" = Linux ]; then
+  BOOTSTRAP="${CLANG22_LINUX_BOOTSTRAP:?set CLANG22_LINUX_BOOTSTRAP to the verified Linux clang22 prefix}"
+  SDK="$(sh "$SHIPYARD_SCRIPTS/fetch_sdk.sh")"
+  "$BOOTSTRAP/bin/setup-sdk" "$SDK"
+  sh "$HERE/build-darwin-host.sh" x86_64 "$SRC" "$WORK/native-build" "$SDK" "$BOOTSTRAP" \
+    "$WORK/native-tblgen-build" "$NATIVE_PREFIX" "$WORK/stage-native" "$JOBS"
+  STAGE="$WORK/stage-native$NATIVE_PREFIX"
+else
 echo "==> 1. make the cross clang usable as a compiler (populate its first-use SDK symlink)"
 SDK="$(sh "$SHIPYARD_SCRIPTS/fetch_sdk.sh")"; export SDK
 [ -d "$SDK" ] || { echo "FATAL: 10.9 SDK not found: '$SDK'" >&2; exit 1; }
@@ -84,6 +92,7 @@ rm -rf "$WORK/stage-native"; DESTDIR="$WORK/stage-native" ninja -C "$NATIVE_BLD"
 STAGE="$WORK/stage-native$NATIVE_PREFIX"
 # FileCheck as in build-cross.sh: the one test utility, for lit-style checks on 10.9.
 ninja -C "$NATIVE_BLD" FileCheck && install -m 755 "$NATIVE_BLD/bin/FileCheck" "$STAGE/bin/FileCheck"
+fi
 [ -x "$STAGE/bin/clang" ] || { echo "FATAL: native clang not installed at $STAGE/bin/clang" >&2; exit 1; }
 
 echo "==> 5. reuse Phase-1's x86_64/10.9 runtimes + polyfill assets + cfgs (identical target triple)"

@@ -38,6 +38,11 @@ mav_ccache_args() {
 
 mavericks_build_jobs() {
   if [ -n "${MAVERICKS_JOBS:-}" ]; then printf '%s\n' "$MAVERICKS_JOBS"; return 0; fi
+  if [ "$(uname -s)" = Linux ]; then
+    sh "$MAVERICKS_ROOT/build/linux-jobs.sh" "$(getconf _NPROCESSORS_ONLN)" \
+      "$(awk '/MemAvailable:/ { print $2 }' /proc/meminfo)"
+    return
+  fi
   _ncpu="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
   _memgb="$(( $(sysctl -n hw.memsize 2>/dev/null || echo 8589934592) / 1073741824 ))"
   _memjobs="$(( _memgb / 3 ))"
@@ -54,13 +59,15 @@ mavericks_build_jobs() {
 # dylib against the 10.9 SDK's libc++abi and libSystem alone, leaving the rest to be looked up at run
 # time, and print the ABI names among what is left (the others, clock_gettime &c, are Recaulk's general
 # back-fills, which the toolchain's own links prove). CC is a clang that takes --no-default-config.
-mav_libcxx_abi_needs() {  # $1 CC, $2 SDK, $3 libc++.a, $4 scratch dir
-  "$1" --no-default-config --target=x86_64-apple-macos10.9 -isysroot "$2" -mmacosx-version-min=10.9 \
-    -fuse-ld=lld -dynamiclib -nostdlib++ -Wl,-force_load,"$3" -lc++abi -Wl,-undefined,dynamic_lookup \
-    -o "$4/abi-needs.dylib" 2> "$4/abi-needs.err" \
-    || { echo "mav_libcxx_abi_needs: could not link $3 against the 10.9 libc++abi:" >&2; cat "$4/abi-needs.err" >&2; return 1; }
-  "${NM:-nm}" -m "$4/abi-needs.dylib" > "$4/abi-needs.nm" || { echo "mav_libcxx_abi_needs: ${NM:-nm} failed" >&2; return 1; }
-  grep -F '(dynamically looked up)' "$4/abi-needs.nm" | awk '{ print $3 }' | LC_ALL=C sort -u \
+mav_libcxx_abi_needs() {  # $1 CC, $2 SDK, $3 libc++.a, $4 scratch dir, $5 resource dir (optional)
+  _abi_cc=$1 _abi_sdk=$2 _abi_archive=$3 _abi_work=$4
+  if [ -n "${5:-}" ]; then set -- -resource-dir "$5"; else set --; fi
+  "$_abi_cc" "${1+"$@"}" --no-default-config --target=x86_64-apple-macos10.9 -isysroot "$_abi_sdk" -mmacosx-version-min=10.9 \
+    -fuse-ld=lld -dynamiclib -nostdlib++ -Wl,-force_load,"$_abi_archive" -lc++abi -Wl,-undefined,dynamic_lookup \
+    -o "$_abi_work/abi-needs.dylib" 2> "$_abi_work/abi-needs.err" \
+    || { echo "mav_libcxx_abi_needs: could not link $_abi_archive against the 10.9 libc++abi:" >&2; cat "$_abi_work/abi-needs.err" >&2; return 1; }
+  "${NM:-nm}" -m "$_abi_work/abi-needs.dylib" > "$_abi_work/abi-needs.nm" || { echo "mav_libcxx_abi_needs: ${NM:-nm} failed" >&2; return 1; }
+  grep -F '(dynamically looked up)' "$_abi_work/abi-needs.nm" | awk '{ print $3 }' | LC_ALL=C sort -u \
     | grep -E "$MAV_CXXABI_NAMES" || true
 }
 # The C++ ABI library's own names: its functions and globals, the unwinder's, operator new and delete,

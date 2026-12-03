@@ -1,0 +1,47 @@
+#!/bin/sh
+# platform: host-agnostic
+# usage: stage-darwin-runtimes.sh SOURCE X86_STAGE ARM_STAGE TOOLCHAIN_STAGE BOOTSTRAP
+# TOOLCHAIN_STAGE holds the resource headers installed by the matching clang build.
+set -eu
+if [ "$#" -ne 5 ]; then
+  echo 'usage: stage-darwin-runtimes.sh SOURCE X86_STAGE ARM_STAGE TOOLCHAIN_STAGE BOOTSTRAP' >&2
+  exit 2
+fi
+here="$(cd "$(dirname "$0")" && pwd)"
+source=$1; x86=$2; arm=$3; stage=$4; tools="$5/bin"
+line="$(sh "$here/clang-line.sh")"
+resource="$stage/lib/clang/$line"
+[ -d "$resource/include" ] || { echo "stage-darwin-runtimes: missing clang resource headers at $resource" >&2; exit 1; }
+[ -f "$x86/lib/libc++.a" ] && [ -d "$x86/include/c++/v1" ] || {
+  echo 'stage-darwin-runtimes: missing x86_64 libc++ library or headers' >&2
+  exit 1
+}
+for private in libc++abi.a libunwind.a; do
+  [ ! -e "$x86/lib/$private" ] || {
+    echo "stage-darwin-runtimes: unexpected private runtime $private" >&2
+    exit 1
+  }
+done
+
+work="$(mktemp -d "${TMPDIR:-/tmp}/darwin-runtimes-stage.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+# compiler-rt uses lipo internally for builtins even for a single slice. LLVM lipo needs the
+# individual archives as inputs when creating the two-slice output.
+for arch in x86_64 arm64; do
+  case "$arch" in x86_64) input=$x86 ;; arm64) input=$arm ;; esac
+  "$tools/llvm-lipo" "$input/lib/darwin/libclang_rt.osx.a" -thin "$arch" -output "$work/$arch.a"
+done
+"$tools/llvm-lipo" -create "$work/x86_64.a" "$work/arm64.a" -output "$work/libclang_rt.osx.a"
+"$tools/llvm-lipo" -create "$x86/lib/darwin/libclang_rt.profile_osx.a" "$arm/lib/darwin/libclang_rt.profile_osx.a" \
+  -output "$work/libclang_rt.profile_osx.a"
+cp -p "$x86/lib/darwin/libclang_rt.cc_kext.a" "$work/"
+
+mkdir -p "$stage/include" "$resource/lib/darwin"
+cp -Rp "$x86/include/c++" "$stage/include/"
+cp -p "$source/libcxxabi/include/cxxabi.h" "$source/libcxxabi/include/__cxxabi_config.h" "$stage/include/c++/v1/"
+cp -Rp "$x86/include/profile" "$resource/include/"
+for file in "$x86"/lib/libc++*.a "$x86"/lib/libc++*.dylib "$x86"/lib/libc++.modules.json; do
+  [ -e "$file" ] || continue
+  cp -pP "$file" "$stage/lib/"
+done
+cp -p "$work"/libclang_rt.*.a "$resource/lib/darwin/"

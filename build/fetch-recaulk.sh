@@ -1,5 +1,5 @@
 #!/bin/sh
-# platform: macOS-only -- pkgutil unpacks the Recaulk .pkg
+# platform: host-agnostic -- Shipyard extracts the pkg, and LIPO inspects the Darwin archive
 # Fetch the PREBUILT Recaulk back-fill library (librecaulk.a + headers) from the Mavergreen/recaulk
 # release pinned in components/recaulk/version. shipyard's fetch_product_pkg.sh does the download
 # (with retries), re-checks the release's SHA256SUMS EVERY run, so a poisoned download cache cannot
@@ -24,7 +24,7 @@ cp "$root/lib/librecaulk.a" "$root/lib/librecaulk-cxxabi-exports.a" "$OUT/lib/"
 cp -R "$root/include/recaulk" "$OUT/include/"
 
 # Must be for the target we cross-build against, not the host.
-lipo -info "$A" 2>/dev/null | sed -n 's/.*: //p' | grep -qw x86_64 \
-  || { echo "FATAL: $A has no x86_64 slice (archs: $(lipo -info "$A" 2>&1 | sed -n 's/.*: //p'))" >&2; exit 1; }
+"${LIPO:-lipo}" -info "$A" 2>/dev/null | sed -n 's/.*: //p' | grep -qw x86_64 \
+  || { echo "FATAL: $A has no x86_64 slice (archs: $("${LIPO:-lipo}" -info "$A" 2>&1 | sed -n 's/.*: //p'))" >&2; exit 1; }
 
 echo "$A"

@@ -1,5 +1,5 @@
 #!/bin/sh
-# platform: macOS-only -- builds LLVM with Apple clang against the pinned macOS SDKs
+# platform: host-agnostic -- builds an arm64 Darwin toolchain with Apple clang or the Linux bootstrap
 # build-cross.sh -- cross-build a RELOCATABLE, batteries-included clang that runs on arm64 and
 # targets x86_64 Mavericks (10.9). Host tools native arm64 (macOS 11.0, 11.3 SDK); target runtimes
 # via LLVM_RUNTIME_TARGETS.
@@ -17,6 +17,12 @@ STAGE="$WORK/stage$CROSS_PREFIX"          # DESTDIR-style staging at the install
 SRC="$WORK/llvm-project-$LLVM_VERSION.src"
 BLD="$WORK/llvm-build"
 mkdir -p "$WORK"
+BOOTSTRAP=
+if [ "$(uname -s)" = Linux ]; then
+  BOOTSTRAP="${CLANG22_LINUX_BOOTSTRAP:?set CLANG22_LINUX_BOOTSTRAP to the verified Linux clang22 prefix}"
+  export LIPO="$BOOTSTRAP/bin/llvm-lipo" OTOOL="$BOOTSTRAP/bin/llvm-otool" NM="$BOOTSTRAP/bin/llvm-nm"
+  lipo() { "$LIPO" "$@"; }
+fi
 
 echo "==> 1. pinned SDKs (10.9 for the target, 11.3 for the arm64 host) + Recaulk"
 SDK="$(sh "$SHIPYARD_SCRIPTS/fetch_sdk.sh")"; export SDK
@@ -48,6 +54,23 @@ sh "$SHIPYARD_SCRIPTS/apply_patches.sh" "$SRC" "$REPO_ROOT/patches" || exit 1
 mav_pin_builtins_min_ver "$SRC/compiler-rt/cmake/builtin-config-ix.cmake" "$MACOS_MIN" \
   || { echo "FATAL: could not pin the compiler-rt builtins' macOS minimum to $MACOS_MIN" >&2; exit 1; }
 
+RT64="$WORK/compiler-rt-arm64"
+if [ -n "$BOOTSTRAP" ]; then
+  "$BOOTSTRAP/bin/setup-sdk" "$SDK"
+  sh "$HERE/build-darwin-host.sh" arm64 "$SRC" "$BLD" "$HOST_SDK" "$BOOTSTRAP" \
+    "$WORK/native-tblgen-build" "$CROSS_PREFIX" "$WORK/stage" "$JOBS"
+  for arch in x86_64 arm64; do
+    case "$arch" in x86_64) runtime_sdk=$SDK ;; arm64) runtime_sdk=$HOST_SDK ;; esac
+    sh "$HERE/configure-darwin-runtimes.sh" "$arch" "$SRC" "$WORK/runtimes-$arch" \
+      "$WORK/runtimes-stage-$arch" "$runtime_sdk" "$BOOTSTRAP" "$WORK/recaulk"
+    cmake --build "$WORK/runtimes-$arch" --parallel "$JOBS" --target install
+  done
+  sh "$HERE/stage-darwin-runtimes.sh" "$SRC" "$WORK/runtimes-stage-x86_64" \
+    "$WORK/runtimes-stage-arm64" "$STAGE" "$BOOTSTRAP"
+  mkdir -p "$RT64"
+  BUILD_CC="$BOOTSTRAP/bin/clang"
+  BUILD_TOOLS="$BOOTSTRAP/bin"
+else
 echo "==> 3. configure (arm64 host tools + x86_64/10.9 runtimes)"
 # THE RUNTIMES TARGET IS NOT THE PRODUCT TARGET, and it cannot be. LLVM's runtimes/CMakeLists.txt
 # check_apple_target() hard-rejects any platform-specific Apple triple in LLVM_RUNTIME_TARGETS --
@@ -201,7 +224,7 @@ ninja -C "$BLD" FileCheck && install -m 755 "$BLD/bin/FileCheck" "$STAGE/bin/Fil
 # x86_64 archives. The patched DARWIN_osx_BUILTIN_MIN_VER (10.9) reaches arm64 as 11.0, the minimum
 # LLVM writes for arm64 macOS; the compat guard (step 6) checks each slice's pin.
 echo "==> 4b. arm64 compiler-rt (builtins + profile) against the 11.3 SDK"
-RT64="$WORK/compiler-rt-arm64"; rm -rf "$RT64"
+rm -rf "$RT64"
 shipyard-cmake -G Ninja -S "$SRC/runtimes" -B "$RT64/build" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX="$RT64/install" \
@@ -229,6 +252,10 @@ for a in libclang_rt.osx.a libclang_rt.profile_osx.a; do
   echo "    $a: $(lipo -info "$x86" | sed -n 's/.*: //p')"
 done
 
+BUILD_CC="$STAGE/bin/clang"
+BUILD_TOOLS="$STAGE/bin"
+fi
+
 echo "==> 5. assemble: Recaulk + clang.cfg (default target = x86_64 Mavericks)"
 install -d "$STAGE/lib" "$STAGE/include" "$STAGE/libexec" "$STAGE/SDKs"
 # librecaulk.a gains an arm64 stub slice, so the cfgs' tail argument holds for an arm64 link (step 4b).
@@ -237,10 +264,12 @@ install -d "$STAGE/lib" "$STAGE/include" "$STAGE/libexec" "$STAGE/SDKs"
 # clang drops it from a cfg tail, and on a command line it moves the archive ahead of the program's inputs.
 printf '%s\n' '__attribute__((visibility("hidden"))) const char mavergreen_recaulk_arm64_stub = 0;' \
   > "$RT64/recaulk-arm64-stub.c"
-"$STAGE/bin/clang" -arch arm64 -mmacosx-version-min="$HOST_MACOS_MIN" -isysroot "$HOST_SDK" \
+set --
+if [ -n "$BOOTSTRAP" ]; then set -- --no-default-config --target=arm64-apple-macos11; fi
+"$BUILD_CC" "${1+"$@"}" -arch arm64 -mmacosx-version-min="$HOST_MACOS_MIN" -isysroot "$HOST_SDK" \
   -c "$RT64/recaulk-arm64-stub.c" -o "$RT64/recaulk-arm64-stub.o"
 rm -f "$RT64/librecaulk-arm64.a"
-"$STAGE/bin/llvm-ar" rcs "$RT64/librecaulk-arm64.a" "$RT64/recaulk-arm64-stub.o"
+"$BUILD_TOOLS/llvm-ar" rcs "$RT64/librecaulk-arm64.a" "$RT64/recaulk-arm64-stub.o"
 lipo -create "$RECAULK_A" "$RT64/librecaulk-arm64.a" -output "$STAGE/lib/librecaulk.a"
 # librecaulk-libsystem.a: the Recaulk members that define a name 10.9's libSystem also exports
 # (pthread_get_stacksize_np, sysconf, close, posix_spawn and the rest). ld64.lld binds each name to
@@ -254,17 +283,17 @@ lipo -create "$RECAULK_A" "$RT64/librecaulk-arm64.a" -output "$STAGE/lib/libreca
 # hand, and refused without pthread_get_stacksize_np, the reason it exists. Checked by symbol, never by
 # member name: Recaulk renamed that member (mp- to recaulk-) in 20261121.x, and a name check broke the build.
 RS="$RT64/recaulk-libsystem"; rm -rf "$RS"; mkdir -p "$RS/members"
-"$STAGE/bin/llvm-nm" -gU --just-symbol-name "$SDK/usr/lib/libSystem.B.dylib" "$SDK"/usr/lib/system/*.dylib \
+"$BUILD_TOOLS/llvm-nm" -gU --just-symbol-name "$SDK/usr/lib/libSystem.B.dylib" "$SDK"/usr/lib/system/*.dylib \
   | grep -v -e '^$' -e ':$' | sort -u > "$RS/libsystem-names"
-"$STAGE/bin/llvm-nm" -gU -A "$RECAULK_A" | awk -F': ' '{ n = split($1, p, ":"); split($2, f, " "); print p[n], f[3] }' \
+"$BUILD_TOOLS/llvm-nm" -gU -A "$RECAULK_A" | awk -F': ' '{ n = split($1, p, ":"); split($2, f, " "); print p[n], f[3] }' \
   | awk 'NR == FNR { sys[$1] = 1; next } ($2 in sys) { print $1, $2 }' "$RS/libsystem-names" - > "$RS/overrides"
 awk '{ print $1 }' "$RS/overrides" | sort -u > "$RS/member-list"
 awk '{ print $2 }' "$RS/overrides" | sort -u > "$RS/symbols"
 grep -qx '_pthread_get_stacksize_np' "$RS/symbols" \
   || { echo "FATAL: no librecaulk.a member overrides libSystem's pthread_get_stacksize_np: $(tr '\n' ' ' < "$RS/member-list")" >&2; exit 1; }
-( cd "$RS/members" && xargs "$STAGE/bin/llvm-ar" x "$RECAULK_A" < "$RS/member-list" )
+( cd "$RS/members" && xargs "$BUILD_TOOLS/llvm-ar" x "$RECAULK_A" < "$RS/member-list" )
 rm -f "$RS/x86_64.a"
-( cd "$RS/members" && xargs "$STAGE/bin/llvm-ar" rcs "$RS/x86_64.a" < "$RS/member-list" )
+( cd "$RS/members" && xargs "$BUILD_TOOLS/llvm-ar" rcs "$RS/x86_64.a" < "$RS/member-list" )
 lipo -create "$RS/x86_64.a" "$RT64/librecaulk-arm64.a" -output "$STAGE/lib/librecaulk-libsystem.a"
 # The names those members override, one per line, for shipyard's conformance check: a product binary
 # that imports one of them from libSystem was linked without Recaulk's copy.
@@ -296,7 +325,7 @@ cp "$SRC/libcxxabi/include/cxxabi.h" "$SRC/libcxxabi/include/__cxxabi_config.h" 
 # into it again would bring back.
 ABI_CHECK="$WORK/abi-check"; rm -rf "$ABI_CHECK"; mkdir -p "$ABI_CHECK"
 grep -v '^#' "$HERE/cxxabi-backfills.txt" > "$ABI_CHECK/allowed"
-mav_libcxx_abi_needs "$STAGE/bin/clang" "$SDK" "$RTDIR/libc++.a" "$ABI_CHECK" > "$ABI_CHECK/needs" || exit 1
+mav_libcxx_abi_needs "$BUILD_CC" "$SDK" "$RTDIR/libc++.a" "$ABI_CHECK" "$STAGE/lib/clang/$CLANG_LINE" > "$ABI_CHECK/needs" || exit 1
 extra="$(LC_ALL=C comm -23 "$ABI_CHECK/needs" "$ABI_CHECK/allowed")"
 [ -z "$extra" ] || { echo "FATAL: libc++ needs C++ ABI entry points that 10.9's libc++abi lacks and build/cxxabi-backfills.txt does not list (back-fill them in Recaulk, then list them): $extra" >&2; exit 1; }
 mav_export_list "$RECAULK_A" | grep -E '^(___cxa_|__ZT[IS])' > "$ABI_CHECK/recaulk" || true
@@ -418,8 +447,12 @@ chmod +x "$STAGE/bin/portable-ld"
 ln -sf llvm-strip "$STAGE/bin/strip"
 ln -sf llvm-lipo "$STAGE/bin/lipo"
 for tool in dsymutil strip lipo; do
-  [ "$("$STAGE/bin/clang" --print-prog-name="$tool")" -ef "$STAGE/bin/$tool" ] \
-    || { echo "FATAL: clang --print-prog-name=$tool does not name $STAGE/bin/$tool" >&2; exit 1; }
+  [ -x "$STAGE/bin/$tool" ] || { echo "FATAL: $STAGE/bin/$tool missing" >&2; exit 1; }
+  # On Linux the arm64 driver lookup is proved when the staged compiler runs on its target.
+  if [ -z "$BOOTSTRAP" ]; then
+    [ "$("$STAGE/bin/clang" --print-prog-name="$tool")" -ef "$STAGE/bin/$tool" ] \
+      || { echo "FATAL: clang --print-prog-name=$tool does not name $STAGE/bin/$tool" >&2; exit 1; }
+  fi
 done
 
 echo "==> 6. compat guard: the toolchain's own Mach-O record their SDK pins"

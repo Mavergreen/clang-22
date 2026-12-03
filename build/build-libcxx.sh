@@ -1,5 +1,6 @@
 #!/bin/sh
-# platform: macOS-only -- links Mach-O dylibs with the staged cross clang and reads archives with nm
+# platform: host-agnostic -- links Mach-O dylibs with a host-runnable clang and reads archives with NM
+#   usage: build-libcxx.sh [TARGET_STAGE [HOST_CLANG]]
 # build-libcxx.sh -- relink libcxx22, the runtime dylibs installed at $LIBCXX_PREFIX/lib, from what
 # build-cross.sh already staged. No compile: the bytes in libc++.a that clang22 users link statically
 # are the bytes in libcxx22.
@@ -47,9 +48,16 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/versions.sh"
 : "${SHIPYARD_SCRIPTS:?mavericks-shipyard not found; install it -- see its README}"
 
-CROSS_STAGE="$WORK/stage$CROSS_PREFIX"
-[ -x "$CROSS_STAGE/bin/clang" ] || { echo "FATAL: run build-cross.sh first (need $CROSS_STAGE/bin/clang)" >&2; exit 1; }
-CC="$CROSS_STAGE/bin/clang"
+[ "$#" -le 2 ] || { echo "usage: build-libcxx.sh [TARGET_STAGE [HOST_CLANG]]" >&2; exit 2; }
+CROSS_STAGE="${1:-$WORK/stage$CROSS_PREFIX}"
+CC="${2:-$CROSS_STAGE/bin/clang}"
+if [ "$(uname -s)" = Linux ]; then
+  if [ "$#" -lt 2 ] && [ -n "${CLANG22_LINUX_BOOTSTRAP:-}" ]; then
+    CC="$CLANG22_LINUX_BOOTSTRAP/bin/clang"
+  fi
+  export NM="${NM:-$(dirname "$CC")/llvm-nm}"
+fi
+[ -x "$CC" ] || { echo "FATAL: need a host-runnable clang at $CC" >&2; exit 1; }
 SDK="$(sh "$SHIPYARD_SCRIPTS/fetch_sdk.sh")"
 [ -d "$SDK" ] || { echo "FATAL: 10.9 SDK not found: '$SDK'" >&2; exit 1; }
 
@@ -61,7 +69,11 @@ RTDIR="$(dirname "$(find "$CROSS_STAGE/lib" -name 'libc++.a' -print 2>/dev/null 
 # lib/clang/*/lib/darwin/libclang_rt.osx.a by default. The check is a guard that the cross stage is
 # whole, so a broken runtimes build fails here, by name, instead of as unresolved ___muloti4 & co.
 set -- "$CROSS_STAGE"/lib/clang/*/lib/darwin/libclang_rt.osx.a
-[ -f "$1" ] || { echo "FATAL: no compiler-rt builtins (lib/clang/*/lib/darwin/libclang_rt.osx.a) under $CROSS_STAGE" >&2; exit 1; }
+[ "$#" -eq 1 ] && [ -f "$1" ] || {
+  echo "FATAL: expected one Darwin compiler-rt builtins archive under $CROSS_STAGE" >&2
+  exit 1
+}
+RESOURCE_DIR="$(cd "$(dirname "$1")/../.." && pwd)"
 RECAULK_A="$CROSS_STAGE/lib/librecaulk.a"
 [ -f "$RECAULK_A" ] || { echo "FATAL: $RECAULK_A missing -- run build-cross.sh first" >&2; exit 1; }
 RECAULK_EXPORTS_A="$WORK/recaulk/lib/librecaulk-cxxabi-exports.a"
@@ -94,18 +106,22 @@ set --
 while read -r sym; do set -- "$@" "-Wl,-u,$sym"; done < "$EXP/libc++abi.exp"
 
 echo "==> link"
-LINK="--no-default-config --target=$TARGET_TRIPLE -isysroot $SDK -mmacosx-version-min=$MACOS_MIN -fuse-ld=lld -dynamiclib -compatibility_version 1.0.0 -current_version 1.0.0 -Wl,-application_extension"
-"$CC" $LINK -install_name "$LIBCXX_PREFIX/lib/libc++abi.1.dylib" \
+link() {
+  "$CC" --no-default-config "--target=$TARGET_TRIPLE" -isysroot "$SDK" "-mmacosx-version-min=$MACOS_MIN" \
+    -resource-dir "$RESOURCE_DIR" -fuse-ld=lld -dynamiclib -compatibility_version 1.0.0 \
+    -current_version 1.0.0 -Wl,-application_extension "$@"
+}
+link -install_name "$LIBCXX_PREFIX/lib/libc++abi.1.dylib" \
   "$@" "$RECAULK_EXPORTS_A" -Wl,-reexport-lc++abi "$RECAULK_A" \
   -Wl,-exported_symbols_list,"$EXP/libc++abi.exp" -o "$OUT/libc++abi.1.dylib"
-"$CC" $LINK -install_name @loader_path/libc++abi.1.dylib \
+link -install_name @loader_path/libc++abi.1.dylib \
   "$@" "$RECAULK_EXPORTS_A" -Wl,-reexport-lc++abi "$RECAULK_A" \
   -Wl,-exported_symbols_list,"$EXP/libc++abi.exp" -o "$EXP/libc++abi.1-reexported-as.dylib"
 # libc++.1.dylib is @rpath/libc++.1.dylib, at the same path: a program names the directory with an
 # LC_RPATH (-Wl,-rpath,$LIBCXX_PREFIX/lib) or bundles it beside itself, and one already linked by the old
 # absolute name still loads this same file, so one copy runs in any load order (swift's 10.9.5 proof,
 # 2026-11-23). libc++abi.1.dylib keeps its absolute name, which keeps libc++abi single.
-"$CC" $LINK -install_name @rpath/libc++.1.dylib \
+link -install_name @rpath/libc++.1.dylib \
   -Wl,-force_load,"$RTDIR/libc++.a" -Wl,-reexport_library,"$EXP/libc++abi.1-reexported-as.dylib" -Wl,-reexport-lc++abi "$RECAULK_A" \
   -Wl,-exported_symbols_list,"$EXP/libc++.exp" -o "$OUT/libc++.1.dylib"
 
