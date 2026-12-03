@@ -7,11 +7,20 @@
 # only the emitted binary could be guarded; here the host tools ARE the 10.9 artifact, so the compat
 # guard finally applies to the thing a Mavericks user actually executes.
 set -eu
+strict="${REQUIRE_DARWIN_EXECUTION:-0}"
+if [ "$strict" = 1 ] && { [ "$(uname -s)" != Darwin ] ||
+   [ "$(uname -m)" != x86_64 ] || [ "$(sw_vers -productVersion)" != 10.9.5 ]; }; then
+  echo 'FAIL: native smoke requires execution on x86_64 Mac OS X 10.9.5' >&2
+  exit 1
+fi
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/.." && pwd)"
 . "$ROOT/build/versions.sh"
 : "${SHIPYARD_SCRIPTS:?need shipyard}"
-STAGE="$WORK/stage-native$NATIVE_PREFIX"
-[ -x "$STAGE/bin/clang" ] || { echo "not built -- skipping"; exit 77; }
+STAGE="${TC:-$WORK/stage-native$NATIVE_PREFIX}"
+if [ ! -x "$STAGE/bin/clang" ]; then
+  [ "$strict" != 1 ] || { echo "FAIL: no installed clang at $STAGE" >&2; exit 1; }
+  echo "not built -- skipping"; exit 77
+fi
 
 echo "==> relocatability of the native prefix"
 # Spec section 3 asks for this on the native prefix too, not just the cross one: the native tools are
@@ -38,6 +47,17 @@ set --
 while IFS= read -r b; do set -- "$@" "$b"; done < "$list"
 echo "    guarding $# binaries"
 sh "$SHIPYARD_SCRIPTS/assert_binary_compatible.sh" "$@"
+
+if [ "$strict" = 1 ]; then
+  [ -d "$STAGE/SDKs/MacOSX10.9.sdk" ] || { echo 'FAIL: installed toolchain cannot find the SDK' >&2; exit 1; }
+  for tool in dsymutil strip lipo; do
+    [ "$("$STAGE/bin/clang" --print-prog-name="$tool")" -ef "$STAGE/bin/$tool" ] ||
+      { echo "FAIL: driver cannot find its $tool" >&2; exit 1; }
+  done
+  TC="$STAGE" sh "$ROOT/tests/smoke-target.sh"
+  echo "OK smoke-native on Mac OS X 10.9.5"
+  exit 0
+fi
 
 echo "==> Rosetta functional smoke"
 # Rosetta's AVAILABILITY never gates -- whether macOS 26 will run a min-10.9 x86_64 binary is not
