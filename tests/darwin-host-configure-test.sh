@@ -5,13 +5,13 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/darwin-host.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/bootstrap/bin" "$work/tables" "$work/SDK/usr/include/c++/v1"
-cat > "$work/bin/cmake" <<'EOF'
+cat > "$work/bin/shipyard-cmake" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$@" > "$CONFIG_LOG"
 EOF
-chmod +x "$work/bin/cmake"
+chmod +x "$work/bin/shipyard-cmake"
 for tool in llvm-tblgen clang-tblgen llvm-min-tblgen; do
-  cp "$work/bin/cmake" "$work/tables/$tool"
+  cp "$work/bin/shipyard-cmake" "$work/tables/$tool"
 done
 export PATH="$work/bin:$PATH" CONFIG_LOG="$work/args"
 configure() {

@@ -1,6 +1,7 @@
 #!/bin/sh
-# platform: Linux only -- downloads the pinned Linux clang used for Darwin cross-builds in CI.
+# platform: host-agnostic -- the bootstrap artifact runs on Linux x86_64.
 set -eu
+[ "$(uname -s)/$(uname -m)" = Linux/x86_64 ] || { echo 'Darwin bootstrap requires Linux x86_64' >&2; exit 1; }
 : "${RUNNER_TEMP:?}" "${GITHUB_ENV:?}" "${SHIPYARD_SCRIPTS:?}"
 . "$SHIPYARD_SCRIPTS/mavericks_fetch.sh"
 

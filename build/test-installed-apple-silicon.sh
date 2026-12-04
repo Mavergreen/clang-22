@@ -25,7 +25,10 @@ done
 
 # Retain the cross compiler's x86_64 runtime checks. Failure to execute under
 # Rosetta also fails this job, as it did for the cross build's coverage test.
-arch -x86_64 /usr/bin/true
+if ! arch -x86_64 /usr/bin/true; then
+  sudo -n softwareupdate --install-rosetta --agree-to-license
+  arch -x86_64 /usr/bin/true
+fi
 sh tests/smoke-target.sh
 for test in tbd-arch asm-sdk-version filecheck weak-bind-order reexport-referenced \
   catch-align arc-link own-cxxabi-link recaulk-libsystem-order recaulk-autolink \

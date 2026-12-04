@@ -43,10 +43,12 @@ grep -q 'libclang_rt\.osx\.a(os_version_check\.c\.o)' "$t/link.log" \
   || { cat "$t/link.log"; fail "___isPlatformVersionAtLeast did not come from the arm64 builtins"; }
 ! grep -q 'librecaulk\.a(' "$t/link.log" || { cat "$t/link.log"; fail "an arm64 link loaded a librecaulk.a member"; }
 if [ "${REQUIRE_DARWIN_EXECUTION:-0}" = 1 ]; then
+  # platform: guarded macOS-only call -- strict mode requires an arm64 Mac above.
   codesign --verify "$TC/bin/clang" "$t/main" || fail 'invalid arm64 code signature'
   for tool in dsymutil strip lipo; do
     [ "$("$TC/bin/clang" --print-prog-name="$tool")" -ef "$TC/bin/$tool" ] || fail "driver cannot find its $tool"
   done
+  # platform: guarded macOS-only call -- strict mode requires an arm64 Mac above.
   major="$(sw_vers -productVersion | cut -d. -f1)"
   want=0
   [ "$major" -ge 12 ] || want=1

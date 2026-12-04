@@ -18,10 +18,10 @@ SRC="$WORK/llvm-project-$LLVM_VERSION.src"
 BLD="$WORK/llvm-build"
 mkdir -p "$WORK"
 BOOTSTRAP=
+LIPO="${LIPO:-lipo}"
 if [ "$(uname -s)" = Linux ]; then
   BOOTSTRAP="${CLANG22_LINUX_BOOTSTRAP:?set CLANG22_LINUX_BOOTSTRAP to the verified Linux clang22 prefix}"
   export LIPO="$BOOTSTRAP/bin/llvm-lipo" OTOOL="$BOOTSTRAP/bin/llvm-otool" NM="$BOOTSTRAP/bin/llvm-nm"
-  lipo() { "$LIPO" "$@"; }
 fi
 
 echo "==> 1. pinned SDKs (10.9 for the target, 11.3 for the arm64 host) + Recaulk"
@@ -63,7 +63,7 @@ if [ -n "$BOOTSTRAP" ]; then
     case "$arch" in x86_64) runtime_sdk=$SDK ;; arm64) runtime_sdk=$HOST_SDK ;; esac
     sh "$HERE/configure-darwin-runtimes.sh" "$arch" "$SRC" "$WORK/runtimes-$arch" \
       "$WORK/runtimes-stage-$arch" "$runtime_sdk" "$BOOTSTRAP" "$WORK/recaulk"
-    cmake --build "$WORK/runtimes-$arch" --parallel "$JOBS" --target install
+    shipyard-cmake --build "$WORK/runtimes-$arch" --parallel "$JOBS" --target install
   done
   sh "$HERE/stage-darwin-runtimes.sh" "$SRC" "$WORK/runtimes-stage-x86_64" \
     "$WORK/runtimes-stage-arm64" "$STAGE" "$BOOTSTRAP"
@@ -247,9 +247,9 @@ for a in libclang_rt.osx.a libclang_rt.profile_osx.a; do
   x86="$(find "$STAGE/lib/clang" -path '*/lib/darwin/'"$a")"
   arm="$(find "$RT64/install" -name "$a")"
   [ -f "$x86" ] && [ -f "$arm" ] || { echo "FATAL: $a: x86_64 '$x86', arm64 '$arm'" >&2; exit 1; }
-  lipo -create "$x86" "$arm" -output "$RT64/$a"
+  "$LIPO" -create "$x86" "$arm" -output "$RT64/$a"
   mv "$RT64/$a" "$x86"
-  echo "    $a: $(lipo -info "$x86" | sed -n 's/.*: //p')"
+  echo "    $a: $("$LIPO" -info "$x86" | sed -n 's/.*: //p')"
 done
 
 BUILD_CC="$STAGE/bin/clang"
@@ -270,7 +270,7 @@ if [ -n "$BOOTSTRAP" ]; then set -- --no-default-config --target=arm64-apple-mac
   -c "$RT64/recaulk-arm64-stub.c" -o "$RT64/recaulk-arm64-stub.o"
 rm -f "$RT64/librecaulk-arm64.a"
 "$BUILD_TOOLS/llvm-ar" rcs "$RT64/librecaulk-arm64.a" "$RT64/recaulk-arm64-stub.o"
-lipo -create "$RECAULK_A" "$RT64/librecaulk-arm64.a" -output "$STAGE/lib/librecaulk.a"
+"$LIPO" -create "$RECAULK_A" "$RT64/librecaulk-arm64.a" -output "$STAGE/lib/librecaulk.a"
 # librecaulk-libsystem.a: the Recaulk members that define a name 10.9's libSystem also exports
 # (pthread_get_stacksize_np, sysconf, close, posix_spawn and the rest). ld64.lld binds each name to
 # whichever of an archive and a dylib it reaches first, so with these only at the tail a link that names
@@ -294,7 +294,7 @@ grep -qx '_pthread_get_stacksize_np' "$RS/symbols" \
 ( cd "$RS/members" && xargs "$BUILD_TOOLS/llvm-ar" x "$RECAULK_A" < "$RS/member-list" )
 rm -f "$RS/x86_64.a"
 ( cd "$RS/members" && xargs "$BUILD_TOOLS/llvm-ar" rcs "$RS/x86_64.a" < "$RS/member-list" )
-lipo -create "$RS/x86_64.a" "$RT64/librecaulk-arm64.a" -output "$STAGE/lib/librecaulk-libsystem.a"
+"$LIPO" -create "$RS/x86_64.a" "$RT64/librecaulk-arm64.a" -output "$STAGE/lib/librecaulk-libsystem.a"
 # The names those members override, one per line, for shipyard's conformance check: a product binary
 # that imports one of them from libSystem was linked without Recaulk's copy.
 install -d "$STAGE/share/recaulk"
@@ -467,7 +467,7 @@ set --
 for f in "$STAGE"/bin/* "$STAGE"/lib/*.a "$STAGE"/lib/*.dylib; do
   [ -f "$f" ] && [ ! -L "$f" ] || continue
   case "${f##*/}" in libc++*|libunwind*|librecaulk.a|librecaulk-libsystem.a) continue ;; esac
-  if lipo -info "$f" >/dev/null 2>&1; then set -- ${1+"$@"} "$f"; fi
+  if "$LIPO" -info "$f" >/dev/null 2>&1; then set -- ${1+"$@"} "$f"; fi
 done
 [ "$#" -gt 0 ] || { echo "FATAL: no host Mach-O found under $STAGE" >&2; exit 1; }
 MAVERICKS_ALLOW_ARCHS=arm64 sh "$SHIPYARD_SCRIPTS/assert_binary_compatible.sh" "$@"

@@ -6,11 +6,11 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/darwin-runtimes.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/recaulk/include/recaulk" "$work/recaulk/lib"
 touch "$work/recaulk/lib/librecaulk.a"
-cat > "$work/bin/cmake" <<'EOF'
+cat > "$work/bin/shipyard-cmake" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$@" > "$CONFIG_LOG"
 EOF
-chmod +x "$work/bin/cmake"
+chmod +x "$work/bin/shipyard-cmake"
 export PATH="$work/bin:$PATH" CONFIG_LOG="$work/args"
 configure() {
   sh "$root/build/configure-darwin-runtimes.sh" "$1" "$work/src" "$work/build" \

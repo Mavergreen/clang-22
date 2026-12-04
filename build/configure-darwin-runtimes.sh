@@ -41,7 +41,7 @@ esac
 
 # compiler-rt clears CMAKE_C_FLAGS when composing Darwin builtins commands. The compiler's first
 # argument disables the bootstrap's driver cfg even there, so it cannot select a different SDK.
-exec cmake -G Ninja -S "$source/runtimes" -B "$build" \
+exec shipyard-cmake -G Ninja -S "$source/runtimes" -B "$build" \
   -DCMAKE_BUILD_TYPE=Release "-DCMAKE_INSTALL_PREFIX=$stage" \
   -DCMAKE_SYSTEM_NAME=Darwin "-DCMAKE_SYSTEM_PROCESSOR=$arch" \
   "-DCMAKE_OSX_SYSROOT=$sdk" "-DCMAKE_OSX_ARCHITECTURES=$arch" "-DCMAKE_OSX_DEPLOYMENT_TARGET=$floor" \

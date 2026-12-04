@@ -43,7 +43,7 @@ for generator in llvm-tblgen clang-tblgen llvm-min-tblgen; do
   fi
 done
 
-exec cmake -G Ninja -S "$source/llvm" -B "$build" \
+exec shipyard-cmake -G Ninja -S "$source/llvm" -B "$build" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_SYSTEM_NAME=Darwin "-DCMAKE_SYSTEM_PROCESSOR=$arch" \
   "-DCMAKE_OSX_ARCHITECTURES=$arch" "-DCMAKE_OSX_DEPLOYMENT_TARGET=$floor" "-DCMAKE_OSX_SYSROOT=$sdk" \

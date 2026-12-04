@@ -44,9 +44,9 @@ for flag in '-DCMAKE_OSX_ARCHITECTURES=arm64' '-DCMAKE_OSX_SYSROOT="$HOST_SDK"' 
 done
 for line in \
   'for a in libclang_rt.osx.a libclang_rt.profile_osx.a; do' \
-  '  lipo -create "$x86" "$arm" -output "$RT64/$a"' \
-  'lipo -create "$RECAULK_A" "$RT64/librecaulk-arm64.a" -output "$STAGE/lib/librecaulk.a"' \
-  'lipo -create "$RS/x86_64.a" "$RT64/librecaulk-arm64.a" -output "$STAGE/lib/librecaulk-libsystem.a"'
+  '  "$LIPO" -create "$x86" "$arm" -output "$RT64/$a"' \
+  '"$LIPO" -create "$RECAULK_A" "$RT64/librecaulk-arm64.a" -output "$STAGE/lib/librecaulk.a"' \
+  '"$LIPO" -create "$RS/x86_64.a" "$RT64/librecaulk-arm64.a" -output "$STAGE/lib/librecaulk-libsystem.a"'
 do
   grep -qxF -- "$line" "$B" || { echo "FAIL: build/build-cross.sh lost an arm64 slice: $line"; exit 1; }
 done

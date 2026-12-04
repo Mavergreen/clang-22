@@ -4,11 +4,11 @@ set -eu
 variant=$1
 target=$2
 out=$3
-cmake -G Ninja -S . -B "$out" \
+shipyard-cmake -G Ninja -S . -B "$out" \
   -DCLANG_VARIANT="$variant" -DMAVERICKS_ALLOW_GENERIC_ICON=ON \
   -DMAVERICKS_CLANG22="${CLANG22_LINUX_BOOTSTRAP:?}" \
   -DCMAKE_TOOLCHAIN_FILE="${MavericksShipyard_DIR:?}/MavericksToolchain.cmake"
-cmake --build "$out" --target "$target"
+shipyard-cmake --build "$out" --target "$target"
 
 # Discard the binary's own path. A dependency on a product being updated would
 # make the updater unable to replace that product.
