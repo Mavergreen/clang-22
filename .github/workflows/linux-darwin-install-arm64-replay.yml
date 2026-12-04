@@ -1,0 +1,67 @@
+name: Linux-built Darwin Apple Silicon install replay
+
+on:
+  push:
+    branches: [diagnostics/linux-darwin-install-arm64-replay]
+    paths:
+      - .github/workflows/linux-darwin-install-arm64-replay.yml
+      - diagnostics/linux-darwin/arm64-installed.sh
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  installed-apple-silicon:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - name: Verify the original run and retained artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/47245317490" |
+            jq -e '.head_sha == "db02c098582e3ece80139aaaba6b8fa73976d700" and .run_attempt == 1 and .status == "completed" and .conclusion == "failure"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/47245317490/attempts/1/jobs" |
+            jq -e '([.jobs[] | select(.conclusion == "success") | .name] | sort) ==
+              ["candidate-arm64", "candidate-x86_64", "installed-mavericks-replay"]
+              and any(.jobs[]; .name == "installed-apple-silicon" and .conclusion == "failure")'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15805855159" |
+            jq -e '.name == "linux-darwin-arm64-candidate" and .workflow_run.id == 47245317490 and
+              .digest == "sha256:27b459a34a25d696c5e4bd176135743aa70dd92581decfc349da988dffc439ef" and
+              .expired == false'
+      - uses: Mavergreen/shipyard/.github/actions/install@v1.0.1003
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: '47245317490'
+          name: linux-darwin-arm64-candidate
+          path: dist
+      - name: Verify the original package and fetch pinned Longboat
+        run: |
+          set -euo pipefail
+          (
+            cd dist
+            printf '%s  %s\n' 77cd5d9d5e6a8868ba010c10c7ef6209f651dde046c8e9ae60084bbd73cb4af2 mavericks-clang-22-cross-22.1.8-mavericks.37.pkg |
+              shasum -a 256 -c -
+          )
+          lb="$(cat components/longboat/version)"
+          [ "$lb" = 20261202.2 ]
+          sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" longboat "$lb" "longboat-$lb.pkg" deps
+      - name: Install and execute the original candidate on Apple Silicon
+        run: |
+          set -o pipefail
+          bash diagnostics/linux-darwin/arm64-installed.sh 2>&1 | tee installed-apple-silicon.log
+      - name: Retain Apple Silicon acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-darwin-apple-silicon-replay-evidence
+          path: |
+            installed-apple-silicon.log
+            installed.receipt
+            installed-updater.deps
+          retention-days: 14
