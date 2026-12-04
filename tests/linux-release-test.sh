@@ -22,6 +22,7 @@ assert {'on-mavericks','on-apple-silicon'} <= closure('publish'),'publish can by
 assert 'on-apple-silicon' in closure('collect'),'the required collect check can bypass the new target job'
 assert 'on-mavericks' in closure('on-apple-silicon'),'the Apple Silicon runner can start before the guest passes'
 apple='\n'.join(jobs['on-apple-silicon'])
+assert 0 <= apple.find('"$BUILD_VERSION" > VERSION') < apple.index('run-repo-tests.sh'),'Apple Silicon packaging fixtures need VERSION before the repo tests'
 assert set(n for n in jobs if '    runs-on: macos-26' in jobs[n]) == {'on-apple-silicon'},'release requires another Apple Silicon runner'
 assert 'variant-cross' in apple and 'build/test-installed-apple-silicon.sh' in apple,'Apple Silicon job must exercise the candidate installer'
 guest='\n'.join(jobs['on-mavericks'])

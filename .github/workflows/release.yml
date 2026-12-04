@@ -693,7 +693,12 @@ jobs:
         with: { persist-credentials: false }
       - uses: Mavergreen/shipyard/.github/actions/install@v1
       - name: Run the repo's tests
-        run: sh "$SHIPYARD_SCRIPTS/run-repo-tests.sh"
+        env:
+          BUILD_VERSION: ${{ needs.build-cross.outputs.version }}
+        run: |
+          set -eu
+          printf '%s\n' "$BUILD_VERSION" > VERSION
+          sh "$SHIPYARD_SCRIPTS/run-repo-tests.sh"
       - uses: actions/download-artifact@v8
         with: { name: variant-cross, path: dist }
       - uses: actions/download-artifact@v8
@@ -703,7 +708,6 @@ jobs:
           BUILD_VERSION: ${{ needs.build-cross.outputs.version }}
         run: |
           set -euo pipefail
-          printf '%s\n' "$BUILD_VERSION" > VERSION
           lb="$(tr -d '[:space:]' < components/longboat/version)"
           sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" longboat "$lb" "longboat-$lb.pkg" deps
           mkdir "$RUNNER_TEMP/libcxx-test"
