@@ -1,0 +1,153 @@
+name: Linux-built Darwin install validation
+
+on:
+  push:
+    branches: [diagnostics/linux-darwin-install-acceptance]
+    paths: [.github/workflows/linux-darwin-install-validation.yml, 'diagnostics/linux-darwin/**']
+
+permissions:
+  contents: read
+
+jobs:
+  candidate-arm64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: Mavergreen/shipyard/.github/actions/install@v1.0.1003
+      - name: Build Linux-hosted arm64 compiler and Darwin target runtimes
+        run: bash diagnostics/linux-darwin/build.sh arm64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-darwin-arm64-handoff
+          path: ${{ runner.temp }}/clang-stage.tar.zst
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-darwin-arm64-candidate
+          path: |
+            dist/*.pkg
+            dist/*.tar.gz
+            dist/libcxxabi-tests.tar
+            dist/SHA256SUMS-arm64
+            dist/build-info-*.txt
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+  candidate-x86_64:
+    needs: candidate-arm64
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: Mavergreen/shipyard/.github/actions/install@v1.0.1003
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-darwin-arm64-handoff
+          path: ${{ runner.temp }}/handoff
+      - name: Build Linux-hosted x86_64 compiler with the verified target payload
+        run: bash diagnostics/linux-darwin/build.sh x86_64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-darwin-x86_64-candidate
+          path: |
+            dist/*.pkg
+            dist/*.tar.gz
+            dist/SHA256SUMS-x86_64
+            dist/build-info-*.txt
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+  installed-mavericks-replay:
+    needs: [candidate-arm64, candidate-x86_64]
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: Mavergreen/shipyard/.github/actions/install@v1.0.1003
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-darwin-arm64-candidate
+          path: ${{ runner.temp }}/arm64
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-darwin-x86_64-candidate
+          path: ${{ runner.temp }}/x86_64
+      - name: Verify exact candidate packages and supply guest inputs
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/arm64"; sha256sum -c SHA256SUMS-arm64)
+          (cd "$RUNNER_TEMP/x86_64"; sha256sum -c SHA256SUMS-x86_64)
+          mkdir -p dist deps llvm-tests
+          cp "$RUNNER_TEMP/arm64/libcxx22-22.1.8-mavericks.37.pkg" dist/
+          cp "$RUNNER_TEMP/x86_64/mavericks-clang-22-native-22.1.8-mavericks.37.pkg" dist/
+          tar -xf "$RUNNER_TEMP/arm64/libcxxabi-tests.tar" -C llvm-tests
+          cp -R "$SHIPYARD_SCRIPTS" .shipyard-scripts
+          lb="$(cat components/longboat/version)"
+          sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" longboat "$lb" "longboat-$lb.pkg" deps
+          sha256sum dist/*.pkg
+      - name: Install and execute the candidates in Mac OS X 10.9.5
+        id: guest
+        uses: Mavergreen/mavericks-vm@91eda1df59a17dcd332efb781a0296c72b4f2ae8
+        with:
+          image-key: ${{ secrets.MAVERICKS_VM_KEY }}
+          cpu: '4'
+          mem: '8192'
+          run: |
+            rc=0
+            sh diagnostics/linux-darwin/mavericks-installed.sh > installed-mavericks.log 2>&1 || rc=$?
+            cat installed-mavericks.log
+            exit "$rc"
+      - name: Retain Mavericks acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-darwin-mavericks-evidence
+          path: |
+            installed-mavericks.log
+            *.receipt
+            ${{ steps.guest.outputs.logs-dir }}
+          retention-days: 14
+
+  installed-apple-silicon:
+    needs: [candidate-arm64, installed-mavericks-replay]
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: Mavergreen/shipyard/.github/actions/install@v1.0.1003
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-darwin-arm64-candidate
+          path: dist
+      - name: Verify exact candidate package and fetch pinned Longboat
+        run: |
+          set -euo pipefail
+          (cd dist; shasum -a 256 -c SHA256SUMS-arm64)
+          lb="$(cat components/longboat/version)"
+          sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" longboat "$lb" "longboat-$lb.pkg" deps
+      - name: Install and execute the candidate on Apple Silicon
+        run: |
+          set -o pipefail
+          bash diagnostics/linux-darwin/arm64-installed.sh 2>&1 | tee installed-apple-silicon.log
+      - name: Retain Apple Silicon acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-darwin-apple-silicon-evidence
+          path: |
+            installed-apple-silicon.log
+            installed.receipt
+            installed-updater.deps
+          retention-days: 14
