@@ -1,9 +1,8 @@
 #!/bin/sh
 # platform: host-agnostic
-# libcxx22 ships with clang22: release.yml's build-cross job relinks it, tests it, builds its updater and
-# packages it (in that order, after the cross build and its smoke), and uploads variant-libcxx; the
-# collect job downloads it, signs it into libcxx22.xml, checks that feed upgradeable and carries it in
-# the combined artifact. This parses release.yml's text, so it runs anywhere.
+# Linux builds, checks and packages libcxx22 and its updater. The Apple Silicon
+# job runs the cross compiler's libcxx22 checks using the matching test libraries.
+# Collection signs the package, tests the feed and includes it in the release.
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$HERE/.."
 W="$ROOT/.github/workflows/release.yml"
@@ -16,15 +15,9 @@ res="$(awk '
   /^      - / { up = 0 }
   job == "build-cross" {
     if ($0 ~ /^ *run: sh build\/build-cross\.sh$/) mark("cross")
-    if ($0 ~ /^ *run: sh tests\/smoke-target\.sh$/) mark("smoke")
     if ($0 ~ /^ *(run: )?sh build\/build-libcxx\.sh$/) mark("relink")
     if ($0 ~ /^ *(run: )?sh tests\/libcxx-shape-test\.sh$/) mark("shape")
-    if ($0 ~ /^ *(run: )?sh tests\/libcxx-runtime-test\.sh$/) mark("runtime")
-    if ($0 ~ /shipyard-cmake .*-DCLANG_VARIANT=libcxx/) mark("configure")
-    if ($0 ~ /shipyard-cmake --build .*--target libcxx22-updater/) mark("target")
-    if (("target" in at) && $0 ~ /otool -L .*libcxx22-updater/) mark("otool")
-    if (("otool" in at) && $0 ~ /sed 1d /) mark("sed1d")
-    if (("sed1d" in at) && $0 ~ /grep .*usr\/local\/mavergreen\//) mark("grep")
+    if ($0 ~ /sh build\/build-darwin-updater\.sh libcxx libcxx22-updater /) mark("updater")
     if ($0 ~ /UPD_APP="\$MAVERICKS_BUILD_ROOT\/clang-updater-libcxx\/libcxx22-updater\.app" sh build\/package-libcxx-pkg\.sh/) mark("package")
     if ($0 ~ /^ *uses: actions\/upload-artifact@/) uploading = NR
     if ($0 ~ /^ *name: variant-libcxx$/ && uploading && NR - uploading < 3) { up = 1; mark("upload") }
@@ -39,10 +32,10 @@ res="$(awk '
     if ($0 ~ /^ *dist\/libcxx22\*\.xml$/) mark("combined")
   }
   END {
-    n = split("cross smoke relink shape runtime configure target otool sed1d grep package upload uppkg upinfo", seq, " ")
+    n = split("cross relink shape updater package upload uppkg upinfo", seq, " ")
     for (i = 1; i <= n; i++) if (!(seq[i] in at)) { print "missing build-cross piece: " seq[i]; exit }
     for (i = 1; i <= n; i++) if (cnt[seq[i]] > 1) { print "build-cross piece appears " cnt[seq[i]] " times: " seq[i]; exit }
-    m = split("cross smoke relink shape runtime configure target otool sed1d grep package upload", ord, " ")
+    m = split("cross relink shape updater package upload", ord, " ")
     for (i = 2; i <= m; i++) if (at[ord[i]] <= at[ord[i-1]]) { print "out of order: " ord[i] " must follow " ord[i-1]; exit }
     k = split("download sign loop combined", cs, " ")
     for (i = 1; i <= k; i++) if (!(cs[i] in at)) { print "missing collect piece: " cs[i]; exit }
@@ -50,6 +43,11 @@ res="$(awk '
     print "ok"
   }' "$W")"
 [ "$res" = ok ] || { echo "FAIL: release.yml libcxx22 wiring: $res"; exit 1; }
+
+apple="$(sed -n '/^  on-apple-silicon:$/,/^  scan:$/p' "$W")"
+printf '%s\n' "$apple" | grep -q 'name: clang22-libcxx-test'
+printf '%s\n' "$apple" | grep -q 'export LIBCXX_LIB='
+grep -q 'libcxx-runtime cxxabi-interop' "$ROOT/build/test-installed-apple-silicon.sh"
 
 # The libcxx22 sign call, the whole continued command: its floor, title, pkg and feed dir.
 call="$(awk '
