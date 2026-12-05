@@ -20,11 +20,19 @@ case "$arch" in
       echo 'configure-darwin-runtimes: x86_64 needs the pinned Recaulk archive and headers' >&2
       exit 1
     fi
+    # compiler-rt's Darwin bfloat16 probe tries to link a program without main.
+    # Confirm target code generation directly before overriding that probe.
+    if ! printf '%s\n' '__bf16 probe(__bf16 value) { return value; }' |
+      "$tools/clang" --no-default-config --target="$triple" -isysroot "$sdk" -x c -c -o /dev/null -; then
+      echo 'configure-darwin-runtimes: x86_64 bootstrap cannot compile bfloat16 builtins' >&2
+      exit 1
+    fi
     flags="-isystem \"$recaulk/include/recaulk\" -fno-jump-tables"
     link="-fuse-ld=lld \"$recaulk/lib/librecaulk.a\""
     set -- "-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags" \
       "-DCMAKE_EXE_LINKER_FLAGS=$link" "-DCMAKE_SHARED_LINKER_FLAGS=$link" \
       -DLIBCXX_CXX_ABI=system-libcxxabi "-DLIBCXX_CXX_ABI_INCLUDE_PATHS=$source/libcxxabi/include" \
+      -DCOMPILER_RT_HAS_x86_64_BFLOAT16=ON \
       -DLIBCXX_ENABLE_NEW_DELETE_DEFINITIONS=ON -DLIBCXX_INCLUDE_TESTS=OFF
     ;;
   arm64)

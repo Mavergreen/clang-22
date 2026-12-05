@@ -31,6 +31,16 @@ for arch in x86_64 arm64; do
   case "$arch" in x86_64) input=$x86 ;; arm64) input=$arm ;; esac
   "$tools/llvm-lipo" "$input/lib/darwin/libclang_rt.osx.a" -thin "$arch" -output "$work/$arch.a"
 done
+# Preserve the x86_64 bfloat16 entry points in both shipped .37 builtins archives.
+for archive in "$work/x86_64.a" "$x86/lib/darwin/libclang_rt.cc_kext.a"; do
+  "$tools/llvm-nm" --quiet --extern-only --defined-only --just-symbol-name "$archive" > "$work/symbols"
+  for symbol in ___extendbfsf2 ___truncdfbf2 ___truncsfbf2; do
+    grep -Fxq "$symbol" "$work/symbols" || {
+      echo "stage-darwin-runtimes: $archive lacks $symbol" >&2
+      exit 1
+    }
+  done
+done
 "$tools/llvm-lipo" -create "$work/x86_64.a" "$work/arm64.a" -output "$work/libclang_rt.osx.a"
 "$tools/llvm-lipo" -create "$x86/lib/darwin/libclang_rt.profile_osx.a" "$arm/lib/darwin/libclang_rt.profile_osx.a" \
   -output "$work/libclang_rt.profile_osx.a"
