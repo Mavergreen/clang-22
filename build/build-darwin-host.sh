@@ -16,4 +16,6 @@ sh "$here/configure-darwin-host.sh" "$arch" "$source" "$build" "$sdk" "$bootstra
   "-DCMAKE_INSTALL_PREFIX=$prefix"
 shipyard-cmake --build "$build" --parallel "$jobs" --target all FileCheck
 DESTDIR="$dest" shipyard-cmake --install "$build"
+# Match the executable modes of the Darwin-built host dylibs in the release.
+find "$dest$prefix/lib" -maxdepth 1 -type f -name '*.dylib' -exec chmod a+x {} +
 install -m 755 "$build/bin/FileCheck" "$dest$prefix/bin/FileCheck"

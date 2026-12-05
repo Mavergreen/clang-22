@@ -16,6 +16,13 @@ resource="$stage/lib/clang/$line"
   echo 'stage-darwin-runtimes: missing x86_64 libc++ library or headers' >&2
   exit 1
 }
+modules="$x86/share/libc++"
+for interface in std std.compat; do
+  [ -f "$modules/v1/$interface.cppm" ] || {
+    echo "stage-darwin-runtimes: missing libc++ module interface $interface" >&2
+    exit 1
+  }
+done
 for private in libc++abi.a libunwind.a; do
   [ ! -e "$x86/lib/$private" ] || {
     echo "stage-darwin-runtimes: unexpected private runtime $private" >&2
@@ -46,7 +53,8 @@ done
   -output "$work/libclang_rt.profile_osx.a"
 cp -p "$x86/lib/darwin/libclang_rt.cc_kext.a" "$work/"
 
-mkdir -p "$stage/include" "$resource/lib/darwin"
+mkdir -p "$stage/include" "$stage/share" "$resource/lib/darwin"
+cp -Rp "$modules" "$stage/share/"
 cp -Rp "$x86/include/c++" "$stage/include/"
 cp -p "$source/libcxxabi/include/cxxabi.h" "$source/libcxxabi/include/__cxxabi_config.h" "$stage/include/c++/v1/"
 cp -Rp "$x86/include/profile" "$resource/include/"
