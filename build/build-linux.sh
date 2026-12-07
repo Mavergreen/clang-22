@@ -5,18 +5,7 @@ set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/versions.sh"
 [ "$(uname -s)/$(uname -m)" = Linux/x86_64 ] || { echo 'build-linux: requires Linux x86_64' >&2; exit 1; }
-. "$SHIPYARD_SCRIPTS/mavericks_fetch.sh"
-mkdir -p "$WORK"
-tb="$WORK/llvm-project-$LLVM_VERSION.src.tar.xz"
-[ -f "$tb" ] || shipyard_curl "$LLVM_SRC_URL" "$tb"
-[ -f "$tb.sig" ] || shipyard_curl "$LLVM_SIG_URL" "$tb.sig"
-GNUPGHOME="$WORK/gpg"; export GNUPGHOME
-mkdir -p "$GNUPGHOME"; chmod 700 "$GNUPGHOME"
-gpg --batch --quiet --import "$HERE/../keys/llvm-release.asc"
-gpg --batch --quiet --verify "$tb.sig" "$tb"
-SRC="$WORK/llvm-project-$LLVM_VERSION.src"
-rm -rf "$SRC"; tar -xf "$tb" -C "$WORK"
-sh "$SHIPYARD_SCRIPTS/apply_patches.sh" "$SRC" "$REPO_ROOT/patches"
+SRC="$(sh "$HERE/fetch-llvm-source.sh" "$WORK")"
 BLD="$WORK/linux-build"; PREFIX="$WORK/linux-host"
 sh "$HERE/configure-linux.sh" "$SRC" "$BLD" "$PREFIX"
 if [ -n "${MAVERICKS_JOBS:-}" ]; then jobs=$MAVERICKS_JOBS

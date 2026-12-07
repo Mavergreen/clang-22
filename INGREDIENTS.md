@@ -184,6 +184,8 @@ and `identifier` are the keys that are supposed to differ.
 - standalone-install-name:*/libcxx22/lib/libc++abi.1.dylib: absolute install name keeps one libc++abi per process (revisit: the Drydock C++-runtime checker ships, and shipyard's archive check calls it instead)
 - shipyard-cmake-only:build/build-linux.sh: the Linux host compiler bootstraps with the exact Ubuntu CMake locked in build/linux/packages.lock; the shipped CMake product currently has only Mac host binaries. Reconsider when a Linux CMake product is available.
 - shipyard-cmake-only:build/configure-linux.sh: configures that same locked Linux bootstrap with Ubuntu CMake; no Mac CMake binary can execute in the baseline container. Reconsider with a Linux CMake product.
+- shipyard-cmake-only:build/build-linux-dev.sh: builds the llvm22-dev linux-x86_64 libraries in the same locked container with its Ubuntu CMake. Reconsider with a Linux CMake product.
+- shipyard-cmake-only:build/configure-linux-dev.sh: configures that build with the same Ubuntu CMake. Reconsider with a Linux CMake product.
 - macos-runner:release.yml:on-apple-silicon: installs the arm64-hosted cross toolchain and exercises the shipped Mach-O tools, their arm64 output and the updater signature. Retain until an arm64 macOS guest can prove the same execution and installation on a Linux runner.
 - rosetta:build/test-installed-apple-silicon.sh: the arm64-hosted cross compiler emits Mavericks x86_64 witnesses by default. Require Rosetta for the cross package's runtime checks on Apple Silicon until those cross-generated witnesses can run in the Mavericks guest.
 - rosetta:tests/target/host-run.sh: preserves the existing Mac runtime-test policy when executing saved x86_64 witnesses on Apple Silicon, including profile-test Rosetta setup. Linux never calls this helper. Reconsider when Mac build jobs can execute the witnesses on an Intel host; before macOS 28 removes Rosetta.
@@ -239,8 +241,18 @@ Machine-read by `artifact-facts.sh` as `- <check>:<glob> : <reason>` (one line e
 The Linux x86_64 tarball serves developers producing Mavericks artifacts on Linux.
 It shares this release's LLVM source, patches, Recaulk and target-file export; the SDK
 remains separately fetched. It ships clang, lld, the LLVM tools `build/build-linux.sh` names,
-libclang and its `clang-c` headers; the rest of what the Mac pkgs ship is not there yet (queued: one
-component set on every host). Host bootstrap inputs are locked in `build/linux/base-image`
+libclang and its `clang-c` headers. Declared gap, queued as "one component set on every host": unlike
+the Mac pkgs it lacks libclang-cpp, libLTO, the shared libc++ (it has libc++.a for Darwin targets only),
+a Linux-host libc++, lib/cmake, the include/{clang,llvm,llvm-c,lld} headers, llvm-symbolizer,
+llvm-cxxfilt, llvm-size, llvm-config, clang-format, clang-scan-deps and the analyzers, and no linux-arm64
+archive exists.
+
+`llvm22-dev-<version>-linux-x86_64.tar.gz` is a separate build (`build/build-linux-dev.sh`): the
+LLVM, clang and lld static libraries, headers, cmake modules and llvm-config for X86 and AArch64, built
+by the pinned clang22 (`components/clang22`) against a Linux-host libc++ 22.1.8, position-independent and
+without `_FORTIFY_SOURCE`, so they link into a program using its own libc++ (Mavergreen/zig's Linux
+build). The darwin dev tarballs use libc++ too; the Linux tools above use GCC 12 and libstdc++.
+`tests/llvm-dev-linux-abi-test.sh` refuses libstdc++ symbols, fortified calls and glibc past 2.35. Host bootstrap inputs are locked in `build/linux/base-image`
 and `build/linux/packages.lock` (Ubuntu 22.04, GCC 12.3), installed from Ubuntu's snapshot archive at
 the timestamp in `build/linux/apt-snapshot`: the live archive's index drops a locked version on its
 next update, so a lock against it broke on each security update. Moving the snapshot is a deliberate

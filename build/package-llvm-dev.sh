@@ -1,29 +1,31 @@
 #!/bin/sh
 # platform: host-agnostic
-#   usage: package-llvm-dev.sh STAGE_PREFIX ARCH OUTDIR
+#   usage: package-llvm-dev.sh STAGE_PREFIX PLATFORM OUTDIR
 #          Packs the LLVM/clang/lld static libraries, headers, cmake modules and llvm-config out of
 #          an installed clang-22 stage (the directory a build's `DESTDIR=... ninja install` leaves
-#          at the product prefix) as OUTDIR/llvm22-dev-<FULL_VERSION>-darwin-<ARCH>.tar.gz, for
-#          products that link LLVM statically. ARCH is x86_64 (build-native.sh's stage) or arm64
-#          (build-cross.sh's stage, which also carries the x86_64/10.9 libc++.a and its headers).
+#          at the product prefix) as OUTDIR/llvm22-dev-<FULL_VERSION>-<PLATFORM>.tar.gz, for
+#          products that link LLVM statically. PLATFORM is darwin-x86_64 (build-native.sh's stage),
+#          darwin-arm64 (build-cross.sh's stage, which also carries the x86_64/10.9 libc++.a and its
+#          headers) or linux-x86_64 (build-linux-dev.sh's stage, built against libc++).
 #          The archive is byte-reproducible: sorted entries, uid/gid 0, every mtime
 #          $SOURCE_DATE_EPOCH (shipyard's source-date-epoch.sh). It is written by python3's
 #          tarfile because bsdtar and GNU tar spell owner and mtime overrides differently, so it
 #          runs only in CI, where python3 is available. It refuses a stage missing any library
 #          group, cmake module or include directory.
 set -eu
-[ $# -eq 3 ] || { echo 'usage: package-llvm-dev.sh STAGE_PREFIX ARCH OUTDIR' >&2; exit 2; }
-STAGE="$1"; ARCH="$2"; OUT="$3"
-case "$ARCH" in
-  x86_64|arm64) : ;;
-  *) echo "package-llvm-dev: unknown ARCH '$ARCH' (x86_64 or arm64)" >&2; exit 2 ;;
+[ $# -eq 3 ] || { echo 'usage: package-llvm-dev.sh STAGE_PREFIX PLATFORM OUTDIR' >&2; exit 2; }
+STAGE="$1"; PLATFORM="$2"; OUT="$3"
+case "$PLATFORM" in
+  darwin-x86_64|darwin-arm64|linux-x86_64) : ;;
+  *) echo "package-llvm-dev: unknown PLATFORM '$PLATFORM' (darwin-x86_64, darwin-arm64 or linux-x86_64)" >&2; exit 2 ;;
 esac
+OS="${PLATFORM%%-*}"; ARCH="${PLATFORM#*-}"
 [ -d "$STAGE/lib" ] || { echo "package-llvm-dev: no lib/ under $STAGE -- run the build first" >&2; exit 1; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/versions.sh"
 : "${SHIPYARD_SCRIPTS:?need shipyard}"
 EPOCH="$(sh "$SHIPYARD_SCRIPTS/source-date-epoch.sh")"
-NAME="llvm22-dev-$PKG_VERSION-darwin-$ARCH"
+NAME="llvm22-dev-$PKG_VERSION-$PLATFORM"
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/llvm-dev.XXXXXX")"; trap 'rm -rf "$W"' EXIT
 D="$W/llvm22-dev"; mkdir -p "$D/lib" "$D/include" "$D/bin"
@@ -55,7 +57,7 @@ cp -P "$STAGE/bin/llvm-config" "$D/bin/"
 TARGETS="$(sed -n 's/^set(LLVM_TARGETS_TO_BUILD \(.*\))[[:space:]]*$/\1/p' "$STAGE/lib/cmake/llvm/LLVMConfig.cmake" | head -1)"
 [ -n "$TARGETS" ] || { echo "package-llvm-dev: no set(LLVM_TARGETS_TO_BUILD ...) in $STAGE/lib/cmake/llvm/LLVMConfig.cmake" >&2; exit 1; }
 
-if [ "$ARCH" = arm64 ]; then
+if [ "$PLATFORM" = darwin-arm64 ]; then
   RT="$(find "$STAGE/lib" -name 'libc++.a' -print | LC_ALL=C sort | head -1)"
   [ -n "$RT" ] || { echo "package-llvm-dev: no libc++.a under $STAGE/lib -- did the runtimes build run?" >&2; exit 1; }
   [ -d "$STAGE/include/c++/v1" ] || { echo "package-llvm-dev: no libc++ headers at $STAGE/include/c++/v1" >&2; exit 1; }
@@ -64,7 +66,7 @@ if [ "$ARCH" = arm64 ]; then
   cp -RP "$STAGE/include/c++/v1" "$D/include/c++/"
 fi
 
-printf 'llvm=%s clang22=%s targets=%s arch=%s\n' "$LLVM_VERSION" "$PKG_VERSION" "$TARGETS" "$ARCH" > "$D/BUILD-INFO"
+printf 'llvm=%s clang22=%s targets=%s arch=%s os=%s\n' "$LLVM_VERSION" "$PKG_VERSION" "$TARGETS" "$ARCH" "$OS" > "$D/BUILD-INFO"
 
 mkdir -p "$OUT"
 python3 -I - "$W" "$OUT/$NAME.tar.gz" "$EPOCH" <<'PY'

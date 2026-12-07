@@ -57,6 +57,7 @@ jobs:
       tag: ${{ steps.tag.outputs.tag }}
       publish: ${{ steps.tag.outputs.publish }}
       mode: ${{ steps.tag.outputs.mode }}
+      dev: ${{ steps.tag.outputs.dev }}
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }   # the -mavericks.N tags the version counts
@@ -68,6 +69,8 @@ jobs:
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           LOCAL_RELEASE: ${{ inputs.local_release }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -eu
           mode="$(sh "$SHIPYARD_SCRIPTS/release-mode.sh")"
@@ -78,8 +81,25 @@ jobs:
           fi
           sh "$SHIPYARD_SCRIPTS/check-release-version.sh" --product clang22 --version "$t" --sha "$GITHUB_SHA" \
             --mode "$mode" --publishing "$pub"
-          { echo "tag=$t"; echo "publish=$pub"; echo "mode=$mode"; } >> "$GITHUB_OUTPUT"
-          echo "version=$t publish=$pub mode=$mode"
+          # build-linux-dev is an hour or two of its own: a publishing run builds it, and so does a run
+          # whose change touches its inputs (or a dispatch, which is deliberate); other runs skip it.
+          dev=$pub
+          if [ "$dev" = no ]; then
+            case "$GITHUB_EVENT_NAME" in
+              pull_request) base=$PR_BASE ;;
+              push) base=$PUSH_BEFORE ;;
+              *) base= ; dev=yes ;;
+            esac
+            if [ "$dev" = no ]; then
+              if ! git cat-file -e "$base^{commit}" 2>/dev/null \
+                || git diff --name-only "$base" "$GITHUB_SHA" | grep -qE \
+                  '^(UPSTREAM_VERSION|patches/|components/clang22/|build/(build|configure)-linux-dev\.sh|build/(package-llvm-dev|fetch-llvm-source|versions|linux-jobs)\.sh|build/linux/|tests/llvm-dev-linux-abi-test\.sh|\.github/workflows/release\.yml)'; then
+                dev=yes
+              fi
+            fi
+          fi
+          { echo "tag=$t"; echo "publish=$pub"; echo "mode=$mode"; echo "dev=$dev"; } >> "$GITHUB_OUTPUT"
+          echo "version=$t publish=$pub mode=$mode dev=$dev"
 
   build-cross:
     needs: version-check
@@ -157,7 +177,7 @@ jobs:
         run: |
           set -eu
           REPO_ROOT="$PWD"; export REPO_ROOT; . ./build/versions.sh
-          sh build/package-llvm-dev.sh "$MAVERICKS_WORK/stage$CROSS_PREFIX" arm64 "$PWD/dist"
+          sh build/package-llvm-dev.sh "$MAVERICKS_WORK/stage$CROSS_PREFIX" darwin-arm64 "$PWD/dist"
 
       - name: Release space used by the completed cross build
         run: rm -rf "$MAVERICKS_WORK/llvm-build" "$MAVERICKS_WORK/native-tblgen-build"
@@ -343,7 +363,7 @@ jobs:
         run: |
           set -eu
           REPO_ROOT="$PWD"; export REPO_ROOT; . ./build/versions.sh
-          sh build/package-llvm-dev.sh "$MAVERICKS_WORK/stage-native$NATIVE_PREFIX" x86_64 "$PWD/dist"
+          sh build/package-llvm-dev.sh "$MAVERICKS_WORK/stage-native$NATIVE_PREFIX" darwin-x86_64 "$PWD/dist"
 
       - name: Relocatability gate for x86_64 host tools
         run: |
@@ -467,9 +487,46 @@ jobs:
           printf 'PASS catch-align\nPASS weak-bind\nPASS cxxabi\nPASS profile\n' > expected-results
           cmp expected-results witnesses/results.txt
 
+  # llvm22-dev for linux-x86_64: LLVM, clang and lld static libraries built by clang22 against libc++, for
+  # products (Mavergreen/zig) that link LLVM into a Linux-hosted build with libc++ of their own.
+  build-linux-dev:
+    needs: [version-check]
+    if: needs.version-check.outputs.dev == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: Mavergreen/shipyard/.github/actions/install@v1
+      - name: Build, check and pack in the locked baseline
+        env:
+          BUILD_VERSION: ${{ needs.version-check.outputs.tag }}
+        run: |
+          printf '%s\n' "$BUILD_VERSION" > VERSION
+          mkdir -p "$RUNNER_TEMP/linux-dev-work"
+          docker build --build-arg "BASE_IMAGE=$(cat build/linux/base-image)" -t clang22-linux-build build/linux
+          docker run --rm -v "$PWD:/src:ro" -v "$SHIPYARD_SCRIPTS:/shipyard:ro" \
+            -v "$RUNNER_TEMP/linux-dev-work:/work" -w /src \
+            -e SHIPYARD_SCRIPTS=/shipyard -e MAVERICKS_WORK=/work -e HOME=/work/home \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/src \
+            clang22-linux-build sh build/build-linux-dev.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: variant-linux-dev
+          path: ${{ runner.temp }}/linux-dev-work/linux-dev-dist/llvm22-dev-*-linux-x86_64.tar.gz
+          if-no-files-found: error
+
   collect:
-    # Keep genuine Apple Silicon execution behind the existing required collect check.
-    needs: [build-cross, build-native, build-linux, on-apple-silicon]
+    # Keep genuine Apple Silicon execution behind the existing required collect check. A run that
+    # publishes nothing skips on-apple-silicon and may skip build-linux-dev; collect still runs, and a
+    # publishing run has neither skipped (version-check decides both), so a failure there stops it.
+    needs: [version-check, build-cross, build-native, build-linux, on-apple-silicon, build-linux-dev]
+    if: >-
+      !cancelled() && needs.build-cross.result == 'success' && needs.build-native.result == 'success'
+      && needs.build-linux.result == 'success'
+      && (needs.on-apple-silicon.result == 'success' || (needs.on-apple-silicon.result == 'skipped' && needs.version-check.outputs.publish != 'yes'))
+      && (needs.build-linux-dev.result == 'success' || (needs.build-linux-dev.result == 'skipped' && needs.version-check.outputs.publish != 'yes'))
     runs-on: ubuntu-latest   # spec: 2026-10-24 macOS runner exit -- signing, feeds and conformance are host-agnostic (shipyard publishes the same steps from Linux)
     outputs:
       version: ${{ needs.build-cross.outputs.version }}
@@ -492,6 +549,10 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with: { name: variant-linux, path: dist }
+
+      - if: needs.build-linux-dev.result == 'success'
+        uses: actions/download-artifact@v8
+        with: { name: variant-linux-dev, path: dist }
       # install@v1 reads the product marker from the Linux archive instead of the pkg, so the two must agree.
       - name: The Linux archive's mavergreen.plist is the native pkg's
         run: sh build/check-linux-manifest.sh dist
@@ -591,6 +652,7 @@ jobs:
             dist/libcxx22*.xml
             dist/llvm22-dev-*-darwin-arm64.tar.gz
             dist/llvm22-dev-*-darwin-x86_64.tar.gz
+            dist/llvm22-dev-*-linux-x86_64.tar.gz
             dist/clang22-*-linux-x86_64.tar.gz
             dist/clang22-*-macos-*.tar.gz
             dist/libcxx22-*-macos-x86_64.tar.gz
@@ -683,8 +745,11 @@ jobs:
             must env TC=$I/clang22 sh tests/tbd-arch-test.sh
             must env TC=$I/clang22 LIBCXX_LIB=$I/libcxx22/lib LIBCXXABI_TESTS="$PWD/llvm-tests" sh tests/libcxxabi-suite-test.sh
 
+  # Only a publishing run spends this macOS job: Renovate PRs and pushes to main publish nothing here
+  # (a pin bump dispatches the release, which runs it). publish needs it, so no release skips it.
   on-apple-silicon:
-    needs: [build-cross, on-mavericks]
+    needs: [version-check, build-cross, on-mavericks]
+    if: needs.version-check.outputs.publish == 'yes'
     runs-on: macos-26
     timeout-minutes: 35
     permissions: { contents: read }
