@@ -399,7 +399,6 @@ printf '%s\n' \
   '-isysroot <CFGDIR>/../SDKs/MacOSX10.9.sdk' \
   "-mmacosx-version-min=$MACOS_MIN" \
   '-isystem <CFGDIR>/../include/recaulk' \
-  '-Wl,-dead_strip_dylibs' \
   '--mavergreen-own-libcxx' \
   '-Wl,-headerpad_max_install_names' \
   '-fno-cxx-modules' \
@@ -419,7 +418,6 @@ printf '%s\n' \
   "-mmacosx-version-min=$MACOS_MIN" \
   '-isystem <CFGDIR>/../include/recaulk' \
   '-nostdlib++' \
-  '-Wl,-dead_strip_dylibs' \
   '--mavergreen-own-libcxx' \
   '-Wl,-headerpad_max_install_names' \
   '-fno-cxx-modules' \

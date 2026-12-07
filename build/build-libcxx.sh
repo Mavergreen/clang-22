@@ -39,7 +39,7 @@
 #                             the shipped one keeps its absolute install name. And
 #   -reexport-lc++abi         both re-export the system's /usr/lib/libc++abi.dylib, libc++ directly
 #                             too, so its one C++ ABI is visible in its own load commands.
-#   --no-default-config       keeps the toolchain's clang.cfg (-dead_strip_dylibs, frameworks, its own
+#   --no-default-config       keeps the toolchain's clang.cfg (its deployment flags and its own
 #                             librecaulk.a) out. The C driver adds -lSystem and the builtins, never
 #                             libc++, and nothing names libunwind: exceptions unwind through the
 #                             system unwinder in libSystem.

@@ -733,6 +733,7 @@ jobs:
             must env TC=$I/clang22 sh tests/asm-sdk-version-test.sh
             must env TC=$I/clang22 sh tests/filecheck-test.sh
             must env TC=$I/clang22 sh tests/recaulk-autolink-test.sh
+            must env TC=$I/clang22 sh tests/foundation-tollfree-test.sh
             must env TC=$I/clang22 sh tests/catch-align-test.sh
             must env TC=$I/clang22 sh tests/arc-link-test.sh
             must env TC=$I/clang22 sh tests/own-cxxabi-link-test.sh

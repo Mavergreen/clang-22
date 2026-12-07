@@ -37,9 +37,9 @@ int main(){ std::cout << "hello mavericks\n"; return 0; }
 EOF
 "$CLANGXX" "$t/hello.cpp" -o "$t/hello"
 "$STAGE/bin/llvm-lipo" -info "$t/hello" | sed -n 's/.*: //p' | grep -qw x86_64 || { echo "FAIL: not x86_64"; exit 1; }
-# clang++.cfg links libobjc and three frameworks for librecaulk's members; -dead_strip_dylibs must
-# drop every one hello does not use, as clang.cfg does for C, so it depends on libSystem and the
-# system's libc++abi (the one C++ ABI, build-cross.sh step 3) alone, both on every macOS since 10.7.
+# Recaulk's members name their own frameworks (LC_LINKER_OPTION), loaded only with the member, so
+# hello depends on libSystem and the system's libc++abi (the one C++ ABI, build-cross.sh step 3)
+# alone, both on every macOS since 10.7.
 OTOOL="$STAGE/bin/llvm-otool"; [ -x "$OTOOL" ] || OTOOL=otool
 deps="$("$OTOOL" -L "$t/hello" | sed 1d | awk '{print $1}')"
 [ "$(printf '%s\n' "$deps" | LC_ALL=C sort)" = "$(printf '%s\n' /usr/lib/libSystem.B.dylib /usr/lib/libc++abi.dylib | LC_ALL=C sort)" ] \
