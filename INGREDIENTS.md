@@ -175,6 +175,10 @@ and `identifier` are the keys that are supposed to differ.
 
 - port
 
+## Trust
+
+- trust: none: compiler and runtime; no TLS
+
 ## Conformance deviations
 
 - standalone-install-name:*/libcxx22/lib/libc++abi.1.dylib: absolute install name keeps one libc++abi per process (revisit: the Drydock C++-runtime checker ships, and shipyard's archive check calls it instead)
