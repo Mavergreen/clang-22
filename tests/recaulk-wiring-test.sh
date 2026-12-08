@@ -36,10 +36,11 @@ private="$(git ls-files build/shim; git grep -n -F 'mavericks-compat' -- . ':!na
 [ -z "$private" ] || fail "private aligned_alloc/QoS back-fills or their include/mavericks-compat overlay remain; Recaulk provides both:
 $private"
 
-# 4. the repackage trigger watches the Recaulk pin, not versions.sh
-W=.github/workflows/repackage-on-ingredient-bump.yml
-grep -q -F 'components/recaulk/version' "$W" || fail "$W does not watch components/recaulk/version"
-if sed -n '/paths:/,/^jobs:/p' "$W" | grep -q -F 'build/versions.sh'; then fail "$W still watches build/versions.sh"; fi
+# 4. the Declared state names the Recaulk pin, not versions.sh: a bump of it is what releases
+decl="$(sed -n '/^## Declared state/,/^## /p' INGREDIENTS.md)"
+printf '%s\n' "$decl" | grep -q -F -- '- recaulk: components/recaulk/version' \
+  || fail "INGREDIENTS.md's Declared state does not name components/recaulk/version"
+if printf '%s\n' "$decl" | grep -q -F 'build/versions.sh'; then fail "the Declared state names build/versions.sh"; fi
 
 # 5. no repo-local Renovate manager: shipyard's shared preset tracks the pin
 if grep -q -F 'components/recaulk/version' .github/renovate.json; then

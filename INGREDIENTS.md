@@ -4,12 +4,13 @@ Everything baked into the shipped `.pkg`s (clang22, clang22-cross and libcxx22),
 pinned, and how a change to it reaches a release. An *ingredient* is an input to the product; the
 *own upstream* is the thing this repo exists to port. An own-upstream bump cuts
 `<upstream>-mavericks.1`; an ingredient bump cuts a `-mavericks.(N+1)` repackage of the same
-upstream, via `.github/workflows/repackage-on-ingredient-bump.yml`.
+upstream. The push that brings either publishes it: shipyard's `release-decision.sh` compares the
+"Declared state" below, and this repo's own code, with what the latest release carries.
 
 | Ingredient | Pinned in | Renovate | On a bump |
 |---|---|---|---|
 | LLVM/Clang source (own upstream) | `UPSTREAM_VERSION` (repo root) | ✅ customManager → `github-tags` on `llvm/llvm-project`, capped to this repo's line | `release.yml` on push to main cuts `-mavericks.1` |
-| Recaulk (prebuilt librecaulk.a + headers) | `components/recaulk/version` | ✅ shipyard preset manager → github-releases on Mavergreen/recaulk | watched path → repackage dispatched |
+| Recaulk (prebuilt librecaulk.a + headers) | `components/recaulk/version` | ✅ shipyard preset manager → github-releases on Mavergreen/recaulk | declared state → the push publishes `-mavericks.(N+1)` |
 | LLVM release-signing keys | `keys/llvm-release.asc` | ❌ **untrackable — manual refresh** (see below) | not a watched path; a stale bundle fails the build loudly, never silently |
 | MacOSX10.9 and MacOSX11.3 SDKs | `Mavergreen/shipyard@v1` (`fetch_sdk.sh` selects 10.9 for x86_64 and 11.3 for arm64) | ✅ github-actions manager tracks the tag | `@v1` is a *moving* tag, so content moves without any path here changing |
 | Sparkle framework (embedded in the updater `.app`) | `Mavergreen/shipyard@v1` (`mavericks_fetch_sparkle`; Sparkle 1.x — the last line that runs on 10.9) | ✅ via `@v1` (github-actions manager) | content moves with `@v1` |
@@ -17,9 +18,9 @@ upstream, via `.github/workflows/repackage-on-ingredient-bump.yml`.
 | Longboat (CI only: the two Darwin install jobs use `longboat sdk install 10.9` to satisfy the packages' sdk10-9 requirement) | `components/longboat/version` | ✅ `github-releases` on `Mavergreen/longboat`, `YYYYMMDD.N` versioning | no release: nothing shipped changes |
 | Sparkle EdDSA public key | `updater/ed25519_key.pub` | ❌ untrackable (our own key) | baked into the updater's `Info.plist` as `SUPublicEDKey`; paired with the `SPARKLE_PRIVATE_KEY` secret |
 
-Not ingredients: `build/*.sh` and `native-bootstrap/` are this repo's own recipe — a change there is a
-repackage you cut deliberately (`workflow_dispatch` with `local_release=true`), not something Renovate
-drives.
+Not ingredients: `build/*.sh`, `native-bootstrap/` and `components/clang22/` (the hand-moved
+compiler the Linux llvm22-dev build uses) are this repo's own recipe: a change there since the last
+release is released by the push that brings it, as the next `-mavericks.N`.
 
 Patches (`patches/*.patch`, applied to the GPG-verified source by shipyard's `apply_patches.sh`,
 which `build/build-cross.sh`, `build/build-native.sh` and `build/build-linux.sh` all call: CI's native
@@ -170,6 +171,14 @@ LLVM's test utilities, for lit-style checks on 10.9 (`tests/filecheck-test.sh`);
 the link farm. Their `build-info-*.txt` records must agree on `llvm` and `recaulk`
 (conformance compares any key appearing in more than one variant); `variant`, `arch`, `prefix`, `pkg`
 and `identifier` are the keys that are supposed to differ.
+
+## Declared state
+
+What a release carries, read by shipyard's `release-state.sh`. Longboat is left out on purpose: it only
+installs the guest's SDK for CI, and nothing of it ships.
+
+- upstream: UPSTREAM_VERSION
+- recaulk: components/recaulk/version
 
 ## Versioning
 
