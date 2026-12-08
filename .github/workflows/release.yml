@@ -71,9 +71,11 @@ jobs:
           LOCAL_RELEASE: ${{ inputs.local_release }}
           PUSH_BEFORE: ${{ github.event.before }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}   # release-decision.sh reads the releases
         run: |
           set -eu
           sh "$SHIPYARD_SCRIPTS/release-decision.sh" --product clang22 --repo "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/decision"
+          echo "::notice title=release decision::$(tr '\n' ' ' < "$RUNNER_TEMP/decision")"   # an annotation shows before the run ends
           cat "$RUNNER_TEMP/decision"
           get() { sed -n "s/^$1=//p" "$RUNNER_TEMP/decision"; }
           t="$(get version)"; pub="$(get publish)"; mode="$(get mode)"
