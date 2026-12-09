@@ -10,13 +10,18 @@ COPY packages.lock apt-snapshot isrg-root-x1.pem /tmp/
 #           committed beside this file, so the build neither depends on the runner's store nor skips
 #           verification.
 #           apt-get update only warns on a failed fetch unless told otherwise.
+# platform: the snapshot archive answers intermittent 5xx and timeouts (2026-12-09: a mix of 200, 500,
+#           502, 503 and no answer). apt retries each fetch with backoff, and the whole update is tried
+#           three times; a persistent failure still fails the build.
 RUN snap="$(cat /tmp/apt-snapshot)" && \
     echo 'Acquire::https::snapshot.ubuntu.com::CaInfo "/tmp/isrg-root-x1.pem";' \
       > /etc/apt/apt.conf.d/99snapshot-ca && \
+    echo 'Acquire::Retries "10";' > /etc/apt/apt.conf.d/99retries && \
     sed -i -E "s#https?://(archive|security)\.ubuntu\.com/ubuntu/?#https://snapshot.ubuntu.com/ubuntu/$snap/#" \
       /etc/apt/sources.list && \
     ! grep -E '^deb .*(archive|security)\.ubuntu\.com' /etc/apt/sources.list && \
-    apt-get update --error-on=any && \
+    { apt-get update --error-on=any || { sleep 30; apt-get update --error-on=any; } || \
+      { sleep 90; apt-get update --error-on=any; }; } && \
     DEBIAN_FRONTEND=noninteractive xargs -r apt-get install -y --no-install-recommends < /tmp/packages.lock && \
     dpkg-query -W -f='${binary:Package}=${Version}\n' | LC_ALL=C sort > /tmp/actual.lock && \
     diff -u /tmp/packages.lock /tmp/actual.lock && \
