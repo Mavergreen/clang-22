@@ -29,6 +29,9 @@ else
   bad "no build/linux/isrg-root-x1.pem"
 fi
 grep -Eq '^COPY .*isrg-root-x1\.pem' "$D/Dockerfile" || bad "the Dockerfile does not copy isrg-root-x1.pem into the image"
+grep -q "Acquire::Retries" "$D/Dockerfile" || bad "the Dockerfile does not make apt retry the snapshot archive's transient failures"
+[ "$(grep -o 'apt-get update --error-on=any' "$D/Dockerfile" | wc -l | tr -d ' ')" -eq 3 ] \
+  || bad "the Dockerfile does not retry apt-get update --error-on=any, or dropped --error-on=any"
 grep -q 'Acquire::https::snapshot\.ubuntu\.com::CaInfo' "$D/Dockerfile" \
   || bad "the Dockerfile does not point apt's TLS for snapshot.ubuntu.com at the committed root"
 grep -q 'https://snapshot\.ubuntu\.com/ubuntu/\$snap' "$D/Dockerfile" \
