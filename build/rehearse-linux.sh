@@ -15,6 +15,7 @@ export NM LIPO OTOOL STRINGS
 sh "$HERE/../tests/smoke-target.sh"
 sh "$HERE/../tests/tbd-arch-test.sh"
 sh "$HERE/../tests/libclang-test.sh"
+sh "$HERE/../tests/libLTO-test.sh"
 sh "$HERE/../tests/reexport-referenced-test.sh"
 sh "$HERE/../tests/arm64-link-test.sh"
 sh "$HERE/../tests/asm-sdk-version-test.sh"
