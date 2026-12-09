@@ -22,7 +22,14 @@ for tool in $TOOLS; do set -- "$@" "install-$tool"; done
 # platform: libclang and its clang-c headers ship as the Mac pkgs ship them; shipyard's
 #           objc-source-inventory builds against them on Linux (tests/libclang-test.sh)
 set -- "$@" install-libclang install-libclang-headers
+# platform: libLTO and lto.h ship as the Mac pkgs ship them; cctools' ld64 dlopens it for LTO
+#           on Linux (tests/libLTO-test.sh)
+set -- "$@" install-LTO
 cmake --build "$BLD" --parallel "$jobs" --target "$@"
+# platform: install-LTO brings lto.h alone; the headers it and llvm-c users reach for come beside it
+install -m 644 "$SRC/llvm/include/llvm-c/ExternC.h" "$SRC/llvm/include/llvm-c/Visibility.h" "$PREFIX/include/llvm-c/"
+mkdir -p "$PREFIX/include/llvm/Config"
+install -m 644 "$BLD/include/llvm/Config/llvm-config.h" "$PREFIX/include/llvm/Config/"
 # platform: FileCheck has no install target without LLVM_INSTALL_UTILS; the Mac pkgs ship it the same way
 cmake --build "$BLD" --parallel "$jobs" --target FileCheck
 install -m 755 "$BLD/bin/FileCheck" "$PREFIX/bin/FileCheck"
@@ -30,7 +37,8 @@ install -m 755 "$BLD/bin/FileCheck" "$PREFIX/bin/FileCheck"
 #           ($CC --print-prog-name=strip), finding them beside clang; the LLVM tools are linked under them
 ln -sf llvm-strip "$PREFIX/bin/strip"
 ln -sf llvm-lipo "$PREFIX/bin/lipo"
-for file in lib/libclang.so include/clang-c/Index.h; do
+for file in lib/libclang.so include/clang-c/Index.h lib/libLTO.so include/llvm-c/lto.h \
+  include/llvm-c/ExternC.h include/llvm-c/Visibility.h include/llvm/Config/llvm-config.h; do
   [ -e "$PREFIX/$file" ] || { echo "build-linux: missing installed $file" >&2; exit 1; }
 done
 for tool in FileCheck clang clang++ ld64.lld llvm-ar llvm-ranlib llvm-lipo llvm-otool llvm-nm llvm-strings llvm-strip llvm-install-name-tool llvm-objdump llvm-readobj llvm-profdata llvm-cov llvm-dwarfdump dsymutil llvm-libtool-darwin strip lipo; do

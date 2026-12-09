@@ -250,9 +250,10 @@ Machine-read by `artifact-facts.sh` as `- <check>:<glob> : <reason>` (one line e
 The Linux x86_64 tarball serves developers producing Mavericks artifacts on Linux.
 It shares this release's LLVM source, patches, Recaulk and target-file export; the SDK
 remains separately fetched. It ships clang, lld, the LLVM tools `build/build-linux.sh` names,
-libclang and its `clang-c` headers. Declared gap, queued as "one component set on every host": unlike
-the Mac pkgs it lacks libclang-cpp, libLTO, the shared libc++ (it has libc++.a for Darwin targets only),
-a Linux-host libc++, lib/cmake, the include/{clang,llvm,llvm-c,lld} headers, llvm-symbolizer,
+libclang and its `clang-c` headers, and libLTO with `llvm-c/lto.h` (cctools' ld64 dlopens it;
+`tests/libLTO-test.sh`). Declared gap, queued as "one component set on every host": unlike
+the Mac pkgs it lacks libclang-cpp, the shared libc++ (it has libc++.a for Darwin targets only),
+a Linux-host libc++, lib/cmake, the rest of the include/{clang,llvm,llvm-c,lld} headers, llvm-symbolizer,
 llvm-cxxfilt, llvm-size, llvm-config, clang-format, clang-scan-deps and the analyzers, and no linux-arm64
 archive exists.
 
