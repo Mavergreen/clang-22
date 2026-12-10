@@ -11,8 +11,9 @@ COPY packages.lock apt-snapshot isrg-root-x1.pem /tmp/
 #           verification.
 #           apt-get update only warns on a failed fetch unless told otherwise.
 # platform: the snapshot archive answers intermittent 5xx and timeouts (2026-12-09: a mix of 200, 500,
-#           502, 503 and no answer). apt retries each fetch with backoff, and the whole update is tried
-#           three times; a persistent failure still fails the build.
+#           502, 503 and no answer; 2026-12-09 CI: ten retries of one .deb all got 503). apt retries each
+#           fetch with backoff; the update is tried three times, and the download five, each attempt
+#           keeping the .debs already fetched. A persistent failure still fails the build.
 RUN snap="$(cat /tmp/apt-snapshot)" && \
     echo 'Acquire::https::snapshot.ubuntu.com::CaInfo "/tmp/isrg-root-x1.pem";' \
       > /etc/apt/apt.conf.d/99snapshot-ca && \
@@ -22,6 +23,10 @@ RUN snap="$(cat /tmp/apt-snapshot)" && \
     ! grep -E '^deb .*(archive|security)\.ubuntu\.com' /etc/apt/sources.list && \
     { apt-get update --error-on=any || { sleep 30; apt-get update --error-on=any; } || \
       { sleep 90; apt-get update --error-on=any; }; } && \
+    { for try in 1 2 3 4 5; do \
+        xargs -r apt-get install -y --no-install-recommends --download-only < /tmp/packages.lock && break; \
+        [ "$try" -lt 5 ] || exit 1; sleep $((try * 60)); \
+      done; } && \
     DEBIAN_FRONTEND=noninteractive xargs -r apt-get install -y --no-install-recommends < /tmp/packages.lock && \
     dpkg-query -W -f='${binary:Package}=${Version}\n' | LC_ALL=C sort > /tmp/actual.lock && \
     diff -u /tmp/packages.lock /tmp/actual.lock && \
