@@ -263,11 +263,14 @@ by the pinned clang22 (`components/clang22`) against a Linux-host libc++ 22.1.8,
 without `_FORTIFY_SOURCE`, so they link into a program using its own libc++ (Mavergreen/zig's Linux
 build). The darwin dev tarballs use libc++ too; the Linux tools above use GCC 12 and libstdc++.
 `tests/llvm-dev-linux-abi-test.sh` refuses libstdc++ symbols, fortified calls and glibc past 2.35. Host bootstrap inputs are locked in `build/linux/base-image`
-and `build/linux/packages.lock` (Ubuntu 22.04, GCC 12.3), installed from Ubuntu's snapshot archive at
-the timestamp in `build/linux/apt-snapshot`: the live archive's index drops a locked version on its
-next update, so a lock against it broke on each security update. Moving the snapshot is a deliberate
-bump, with `packages.lock` regenerated from the container it builds. The snapshot archive serves only
-https, so apt verifies it against `build/linux/isrg-root-x1.pem`, the one root its chain ends at. This is an explicit initial
+and `build/linux/packages.lock` (Ubuntu 22.04, GCC 12.3). Each locked version is installed as a .deb
+checked against the SHA256 in `build/linux/packages.debs`, which `build/linux/lock-debs.sh` reads from the
+signed index of Ubuntu's snapshot archive at the timestamp in `build/linux/apt-snapshot`. Any source may
+serve the file: the snapshot, the live archive's pool, or Launchpad, which keeps every published .deb. So
+neither the live index dropping a locked version on its next update nor a snapshot outage fails the
+build. Moving the snapshot is a deliberate bump, with `packages.lock` and `packages.debs` regenerated.
+TLS to each source is verified against one committed root (`isrg-root-x1.pem`,
+`digicert-global-root-g2.pem`). This is an explicit initial
 Linux bootstrap exception to clang22 N−1: revisit once the first supported Linux clang22
 release is available. No Linux arm64 variant or distro package is shipped.
 
