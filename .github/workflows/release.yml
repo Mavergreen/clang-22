@@ -414,6 +414,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/linux-work/test-libcxx"
           tar -xzf inputs/target-export.tar.gz -C "$RUNNER_TEMP/linux-work"
           tar -xzf inputs/libcxx-test.tar.gz -C "$RUNNER_TEMP/linux-work/test-libcxx"
+          sh "$SHIPYARD_SCRIPTS/stage-apt-debs.sh" build/linux
           docker build --build-arg "BASE_IMAGE=$(cat build/linux/base-image)" -t clang22-linux-build build/linux
       - name: Build and rehearse on the supported baseline
         run: |
@@ -505,6 +506,7 @@ jobs:
         run: |
           printf '%s\n' "$BUILD_VERSION" > VERSION
           mkdir -p "$RUNNER_TEMP/linux-dev-work"
+          sh "$SHIPYARD_SCRIPTS/stage-apt-debs.sh" build/linux
           docker build --build-arg "BASE_IMAGE=$(cat build/linux/base-image)" -t clang22-linux-build build/linux
           docker run --rm -v "$PWD:/src:ro" -v "$SHIPYARD_SCRIPTS:/shipyard:ro" \
             -v "$RUNNER_TEMP/linux-dev-work:/work" -w /src \

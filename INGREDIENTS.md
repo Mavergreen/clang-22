@@ -264,13 +264,13 @@ without `_FORTIFY_SOURCE`, so they link into a program using its own libc++ (Mav
 build). The darwin dev tarballs use libc++ too; the Linux tools above use GCC 12 and libstdc++.
 `tests/llvm-dev-linux-abi-test.sh` refuses libstdc++ symbols, fortified calls and glibc past 2.35. Host bootstrap inputs are locked in `build/linux/base-image`
 and `build/linux/packages.lock` (Ubuntu 22.04, GCC 12.3). Each locked version is installed as a .deb
-checked against the SHA256 in `build/linux/packages.debs`, which `build/linux/lock-debs.sh` reads from the
+checked against the SHA256 in `build/linux/packages.debs`, which shipyard's `lock-debs.sh` reads from the
 signed index of Ubuntu's snapshot archive at the timestamp in `build/linux/apt-snapshot`. Any source may
 serve the file: the snapshot, the live archive's pool, or Launchpad, which keeps every published .deb. So
 neither the live index dropping a locked version on its next update nor a snapshot outage fails the
 build. Moving the snapshot is a deliberate bump, with `packages.lock` and `packages.debs` regenerated.
-TLS to each source is verified against one committed root (`isrg-root-x1.pem`,
-`digicert-global-root-g2.pem`). This is an explicit initial
+Shipyard's `apt-sources.sh` and `fetch-debs.sh` do this, staged into the build context with the TLS
+roots they verify each source against (`stage-apt-debs.sh`). This is an explicit initial
 Linux bootstrap exception to clang22 N−1: revisit once the first supported Linux clang22
 release is available. No Linux arm64 variant or distro package is shipped.
 
