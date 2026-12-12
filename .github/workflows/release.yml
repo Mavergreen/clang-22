@@ -577,6 +577,13 @@ jobs:
             --tag "$VER" --version "$VER" \
             --product Clang --line "$CLANG_LINE" --min-os 10.9.5 \
             --out dist/RELEASE_NOTES.md
+      # The Mavergreen-State line release-decision.sh reads back: without it every main push looks
+      # like an unreleased state and publishes (.39 to .44 carried none).
+      - name: Record the declared state in the notes
+        run: |
+          set -eu
+          digest="$(sh "$SHIPYARD_SCRIPTS/release-state.sh")"
+          sh "$SHIPYARD_SCRIPTS/release-state-record.sh" --notes-file dist/RELEASE_NOTES.md --digest "$digest"
 
       # BEFORE conformance, because conformance reads each updater's feed (clang22.xml,
       # clang22-cross.xml), which its updater polls at this repo's /releases/latest/download/.
