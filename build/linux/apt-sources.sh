@@ -12,8 +12,11 @@ set -eu
   echo "Acquire::https::launchpad.net::CaInfo \"$2/isrg-root-x1.pem\";"
   echo "Acquire::https::launchpadlibrarian.net::CaInfo \"$2/digicert-global-root-g2.pem\";"
   # platform: the snapshot archive answers intermittent 5xx and timeouts (outages 2026-11-02 through
-  #           2026-12-09); apt retries each fetch with backoff.
-  echo 'Acquire::Retries "5";'
+  #           2026-12-09); apt retries each fetch with backoff, briefly: fetch-debs.sh moves on to the
+  #           next source rather than wait out one that is down.
+  echo 'Acquire::Retries "2";'
+  echo 'Acquire::http::Timeout "60";'
+  echo 'Acquire::https::Timeout "60";'
 } > /etc/apt/apt.conf.d/99mavergreen
 sed -i -E "s#https?://(archive|security)\.ubuntu\.com/ubuntu/?#https://snapshot.ubuntu.com/ubuntu/$1/#" /etc/apt/sources.list
 ! grep -E '^deb .*(archive|security)\.ubuntu\.com' /etc/apt/sources.list

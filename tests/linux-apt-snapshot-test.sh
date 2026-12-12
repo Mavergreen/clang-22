@@ -49,7 +49,7 @@ T="$(mktemp -d "${TMPDIR:-/tmp}/fetch-debs.XXXXXX")"; trap 'rm -rf "$T"' EXIT
 printf '#!/bin/sh\nprintf wrong > "$3"\n' > "$T/helper"; chmod +x "$T/helper"
 printf 'x=1 pool/main/x/x_1_all.deb %064d\n' 0 > "$T/debs"
 sed "s#/usr/lib/apt/apt-helper#$T/helper#" "$D/fetch-debs.sh" > "$T/fetch.sh"
-if sh "$T/fetch.sh" 20261104T120000Z "$T/debs" "$T/out" 2>"$T/err"; then
+if FETCH_DEBS_WAIT=0 sh "$T/fetch.sh" 20261104T120000Z "$T/debs" "$T/out" 2>"$T/err"; then
   bad "fetch-debs.sh accepted a .deb whose sha256 is not the locked one"
 else grep -q 'no source serves' "$T/err" || bad "fetch-debs.sh failed without naming the unmatched .deb"; fi
 grep -iq 'Verify-Peer' "$D/Dockerfile" "$D/apt-sources.sh" && bad "the Linux image build turns off TLS peer verification"
