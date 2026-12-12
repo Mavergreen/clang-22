@@ -1,0 +1,1 @@
+Each release now records what it contains, so a rebuild that changes nothing is not published again.
