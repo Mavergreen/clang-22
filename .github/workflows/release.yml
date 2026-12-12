@@ -20,19 +20,19 @@ permissions:
   contents: write
 
 # Only a pull_request supersedes -- keyed per ref, so a force-push replaces its own predecessor.
-# Everything else (a branch push, a workflow_dispatch) is keyed per RUN and is
-# therefore alone in its group: never queued, never evicted, never cancelled.
+# A push to main is keyed on its ref too, so overlapping main pushes queue instead of deriving the same
+# version (QUEUE 278; pi, 2026-12-12); one evicted from the queue by a newer push loses nothing, since
+# the newer commit carries its declared state. Everything else (a workflow_dispatch) is keyed per RUN
+# and is therefore alone in its group: never queued, never evicted, never cancelled.
 #
 # cancel-in-progress:false was never the protection it looked like: it protects the RUNNING job and
 # not the QUEUED one -- GitHub keeps only the newest pending run per group and cancels the rest -- so
 # the old shared group discarded runs silently. golang lost one on 2026-09-09, 13 seconds after the
 # run that evicted it.
-#
-# A push to main can publish here (when it brings a new upstream), like most of the family's product
-# repos, which is exactly why no run that can publish may share a group.
 concurrency:
   group: >-
-    release-${{ github.event_name == 'pull_request'
+    release-${{ (github.event_name == 'pull_request'
+                 || github.event_name == 'push' && github.ref == 'refs/heads/main')
                 && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
