@@ -745,6 +745,7 @@ jobs:
           image-key: ${{ secrets.MAVERICKS_VM_KEY }}
           cpu: '4'
           mem: '8192'
+          envs: SHIPYARD_VERSION
           run: |
             set -eu
             sw_vers

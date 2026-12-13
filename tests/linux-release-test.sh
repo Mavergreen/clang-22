@@ -37,6 +37,7 @@ guest='\n'.join(jobs['on-mavericks'])
 assert 'REQUIRE_DARWIN_EXECUTION=1' in guest and 'tests/smoke-native.sh' in guest,'Mavericks guest must execute the installed compiler and its output'
 assert 'for t in export-list fetch-recaulk package-manifest verify-relocatable-gate; do' in guest and 'must env PATH="$T:$PATH" SOURCE_DATE_EPOCH="$(cat .source-date-epoch)"' in guest and 'CC=$I/clang22/bin/clang CXX=$I/clang22/bin/clang++ sh "tests/$t-test.sh"' in guest,'the macOS-only repo tests must pass in the guest with this run\'s clang22'
 assert 'ar:llvm-ar' in guest and 'nm:llvm-nm' in guest and 'lipo:llvm-lipo' in guest and 'otool:llvm-otool' in guest,'the guest has no Command Line Tools: the moved tests take clang22\'s ar, nm, lipo and otool by name'
+assert re.search(r'(?m)^\s*envs: .*\bSHIPYARD_VERSION\b', '\n'.join(map(str, jobs['on-mavericks']))),'the guest\'s copied scripts have no git to read shipyard\'s version from: package-manifest needs SHIPYARD_VERSION'
 assert 'git log -1 --format=%ct > .source-date-epoch' in '\n'.join(jobs['on-mavericks']),'the guest has no git: the runner records the commit time for package-manifest'
 collect='\n'.join(jobs['collect'])
 assert 'dist/clang22-*-linux-x86_64.tar.gz' in collect,'Linux archive excluded from release handoff'
