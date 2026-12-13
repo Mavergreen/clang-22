@@ -445,7 +445,7 @@ printf '%s\n' '#!/bin/sh' \
   > "$STAGE/bin/portable-ld"
 chmod +x "$STAGE/bin/portable-ld"
 printf '\t.linker_option "-lc++abi"\n' \
-  | "$STAGE/bin/llvm-mc" -triple "$TARGET_TRIPLE" -filetype=obj -o "$RTDIR/cxxabi-autolink.o"
+  | "$BUILD_CC" -target "$TARGET_TRIPLE" -c -x assembler - -o "$RTDIR/cxxabi-autolink.o"
 # platform: clang's Darwin driver and Go's darwin external link ask for strip and lipo by bare name
 #           ($CC --print-prog-name=strip), finding them beside clang before PATH; without these a link
 #           falls back to the CLT's tools, or fails on a box without them. The pkgs keep both names out
