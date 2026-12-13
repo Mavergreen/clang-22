@@ -734,6 +734,7 @@ jobs:
         run: |
           set -eu
           printf '%s\n' "$BUILD_VERSION" > VERSION
+          git log -1 --format=%ct > .source-date-epoch
           cp -R "$SHIPYARD_SCRIPTS" .shipyard-scripts
           lb="$(tr -d '[:space:]' < components/longboat/version)"
           sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" longboat "$lb" "longboat-$lb.pkg" deps
@@ -786,8 +787,14 @@ jobs:
             must env TC=$I/clang22 sh tests/tbd-arch-test.sh
             must env TC=$I/clang22 LIBCXX_LIB=$I/libcxx22/lib LIBCXXABI_TESTS="$PWD/llvm-tests" sh tests/libcxxabi-suite-test.sh
             # platform: these need 10.9's pkgbuild, PlistBuddy and a compiler, which is this run's clang22
+            # and they call ar, nm, lipo and otool by name, and package-manifest has no git for a commit time
+            T="$PWD/.guest-tools"; mkdir -p "$T"
+            for p in ar:llvm-ar nm:llvm-nm otool:llvm-otool lipo:llvm-lipo strings:llvm-strings ranlib:llvm-ranlib; do
+              ln -sf "$I/clang22/bin/${p#*:}" "$T/${p%%:*}"
+            done
             for t in export-list fetch-recaulk package-manifest verify-relocatable-gate; do
-              must env CC=$I/clang22/bin/clang CXX=$I/clang22/bin/clang++ sh "tests/$t-test.sh"
+              must env PATH="$T:$PATH" SOURCE_DATE_EPOCH="$(cat .source-date-epoch)" \
+                CC=$I/clang22/bin/clang CXX=$I/clang22/bin/clang++ sh "tests/$t-test.sh"
             done
 
   # Only a publishing run spends this macOS job: Renovate PRs and pushes to main publish nothing here
