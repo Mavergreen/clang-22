@@ -1,0 +1,1 @@
+A C or C++ program that uses no C++ runtime no longer loads the system's C++ support library.

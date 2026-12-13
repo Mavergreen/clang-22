@@ -411,7 +411,8 @@ printf '%s\n' \
 # wrapper that appends libc++.a and the system's libc++abi at the END of the link line. A static
 # archive supplies only what is still undefined when reached, so a normal program gets the whole STL
 # while a program bundling its own libc++ resolves that first and gets no duplicate-symbol error.
-# Plain C++ depends on libSystem and /usr/lib/libc++abi.dylib alone, both on every macOS since 10.7.
+# Plain C++ depends on libSystem alone, and on /usr/lib/libc++abi.dylib once it binds to it, both on every
+# macOS since 10.7.
 printf '%s\n' \
   "--target=$CFG_TARGET" \
   '-isysroot <CFGDIR>/../SDKs/MacOSX10.9.sdk' \
@@ -428,16 +429,23 @@ printf '%s\n' \
   > "$STAGE/bin/clang++.cfg"
 # portable-ld: the real ld64.lld, then the x86_64 libc++ appended LAST, then the system's libc++abi it
 # is built on (step 3), found under the -syslibroot the driver passes. Resolves its own dir, so the
-# toolchain stays relocatable. Keep the static C++ library private to each image:
+# toolchain stays relocatable. libc++abi comes by autolink from cxxabi-autolink.o, an object holding
+# only LC_LINKER_OPTION -lc++abi, never by -lc++abi on the line: ld64.lld drops an autolinked dylib
+# nothing binds to, so a program that uses no C++ ABI loads only libSystem, with no -dead_strip_dylibs
+# to drop the frameworks Objective-C names only for their categories (tests/foundation-tollfree-test.sh,
+# tests/unused-cxxabi-test.sh). A link that names -lc++abi itself still gets it.
+# Keep the static C++ library private to each image:
 # a dlopened plugin otherwise initializes a stream with its own locale singleton,
 # then a coalesced destructor in the executable tries to free that static singleton.
 # The system libc++abi remains shared; tests/cxxabi-interop-test.sh covers both.
 printf '%s\n' '#!/bin/sh' \
   'DIR="$(cd "$(dirname "$0")" && pwd)"' \
   'RT="$DIR/../'"$RTREL"'"' \
-  'exec "$DIR/ld64.lld" "$@" -load_hidden "$RT/libc++.a" -lc++abi' \
+  'exec "$DIR/ld64.lld" "$@" -load_hidden "$RT/libc++.a" "$RT/cxxabi-autolink.o"' \
   > "$STAGE/bin/portable-ld"
 chmod +x "$STAGE/bin/portable-ld"
+printf '\t.linker_option "-lc++abi"\n' \
+  | "$STAGE/bin/llvm-mc" -triple "$TARGET_TRIPLE" -filetype=obj -o "$RTDIR/cxxabi-autolink.o"
 # platform: clang's Darwin driver and Go's darwin external link ask for strip and lipo by bare name
 #           ($CC --print-prog-name=strip), finding them beside clang before PATH; without these a link
 #           falls back to the CLT's tools, or fails on a box without them. The pkgs keep both names out

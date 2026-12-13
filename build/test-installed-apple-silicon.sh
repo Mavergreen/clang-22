@@ -32,7 +32,7 @@ fi
 sh tests/smoke-target.sh
 for test in tbd-arch asm-sdk-version filecheck weak-bind-order reexport-referenced \
   catch-align arc-link own-cxxabi-link recaulk-libsystem-order recaulk-autolink \
-  headerpad cxx-modules install-name-reexport profile-runtime libcxx-runtime cxxabi-interop; do
+  headerpad cxx-modules install-name-reexport profile-runtime libcxx-runtime cxxabi-interop unused-cxxabi; do
   sh "tests/$test-test.sh"
 done
 REQUIRE_DARWIN_EXECUTION=1 sh tests/arm64-link-test.sh

@@ -110,14 +110,16 @@ echo "    reusing target C++ runtime from $RTREL"
 install -d "$STAGE/$RTREL" "$STAGE/lib" "$STAGE/include" "$STAGE/libexec"
 copied=0
 # libc++ alone: it is built on the system's libc++abi and unwinder (build-cross.sh step 3).
-for pat in 'libc++*.a' 'libc++*.dylib' 'libc++.modules.json'; do
+for pat in 'libc++*.a' 'libc++*.dylib' 'libc++.modules.json' cxxabi-autolink.o; do
   for f in "$RTDIR"/$pat; do
     [ -e "$f" ] || continue
     cp -p "$f" "$STAGE/$RTREL/"; copied=$((copied + 1))
   done
 done
 [ "$copied" -gt 0 ] || { echo "FATAL: copied no runtime files from $RTDIR" >&2; exit 1; }
-[ -f "$STAGE/$RTREL/libc++.a" ] || { echo "FATAL: libc++.a missing from $STAGE/$RTREL" >&2; exit 1; }
+for f in libc++.a cxxabi-autolink.o; do
+  [ -f "$STAGE/$RTREL/$f" ] || { echo "FATAL: $f missing from $STAGE/$RTREL" >&2; exit 1; }
+done
 
 # compiler-rt builtins: the native build has LLVM_ENABLE_RUNTIMES="" and so produces none of its own,
 # but CLANG_DEFAULT_RTLIB is compiler-rt on Darwin -- without these a user's first link fails.

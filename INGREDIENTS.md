@@ -116,7 +116,7 @@ install name, which keeps libc++abi single. Never bundle a copy of either with a
 
 **One C++ ABI, the system's.** libc++ is built on `/usr/lib/libc++abi.dylib`, as Apple builds it, and no
 libc++abi or libunwind of LLVM's ships. Every C++ program clang22 links statically takes libc++.a and the
-system's libc++abi, and libcxx22's `libc++abi.1.dylib` is not LLVM's: it re-exports the system's and
+system's libc++abi, which it loads only when it binds to it (`tests/unused-cxxabi-test.sh`), and libcxx22's `libc++abi.1.dylib` is not LLVM's: it re-exports the system's and
 exports Recaulk's libc++abi back-fills, the names 10.9's lacks that Wowfunhappy's `libc++abi.1.dylib`
 exported, so programs built against his still load. Before, a libc++abi of our own sat beside the
 system's (Foundation's libobjc uses it) in any Cocoa process, and an exception caught by the copy that

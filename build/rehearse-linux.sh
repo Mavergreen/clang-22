@@ -22,7 +22,7 @@ sh "$HERE/../tests/asm-sdk-version-test.sh"
 sh "$HERE/../tests/filecheck-test.sh"
 TEST_PHASE=build; TEST_OUT="$WORK/witnesses"; LIBCXX_LIB=$2
 export TEST_PHASE TEST_OUT LIBCXX_LIB
-for test in catch-align weak-bind-order cxxabi-interop profile-runtime; do
+for test in catch-align weak-bind-order cxxabi-interop unused-cxxabi profile-runtime; do
   sh "$HERE/../tests/$test-test.sh"
 done
 [ "$(cat "$TEST_OUT/cxxabi/shapes")" = 'static dylib' ] || { echo 'missing required dylib interop shape' >&2; exit 1; }

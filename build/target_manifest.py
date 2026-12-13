@@ -66,6 +66,7 @@ def export(stage, out):
     selected = ['bin/clang.cfg', 'bin/clang++.cfg', 'bin/portable-ld',
                 'include/c++/v1', 'include/recaulk',
                 'lib/librecaulk.a', 'lib/librecaulk-libsystem.a', 'share/recaulk/libsystem-overrides.txt', runtimes[0].relative_to(stage).as_posix(),
+                (runtimes[0].parent/'cxxabi-autolink.o').relative_to(stage).as_posix(),
                 f'lib/clang/{major}/include', f'lib/clang/{major}/lib/darwin']
     for required in (f'lib/clang/{major}/lib/darwin/libclang_rt.osx.a',
                      f'lib/clang/{major}/lib/darwin/libclang_rt.profile_osx.a'):
