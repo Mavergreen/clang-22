@@ -101,6 +101,25 @@ jobs:
           { echo "tag=$t"; echo "publish=$pub"; echo "mode=$mode"; echo "dev=$dev"; } >> "$GITHUB_OUTPUT"
           echo "version=$t publish=$pub mode=$mode dev=$dev"
 
+  # platform: the repo's tests on every push, on Linux; those that need a Mac to run skip here, and run in
+  #           on-mavericks' 10.9 guest or on-apple-silicon
+  tests:
+    needs: version-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: Mavergreen/shipyard/.github/actions/install@v1
+      - name: Run the repo's tests
+        env:
+          BUILD_VERSION: ${{ needs.version-check.outputs.tag }}
+        run: |
+          set -eu
+          printf '%s\n' "$BUILD_VERSION" > VERSION
+          sh "$SHIPYARD_SCRIPTS/run-repo-tests.sh"
+
   build-cross:
     needs: version-check
     runs-on: ubuntu-latest
@@ -218,6 +237,17 @@ jobs:
             dist/clang22-cross-*-macos-arm64.tar.gz
             dist/build-info-cross.txt
             dist/llvm22-dev-*-darwin-arm64.tar.gz
+
+      # platform: on-apple-silicon installs only the cross pkg, so it downloads that alone, not variant-cross
+      - name: The cross pkg on-apple-silicon installs
+        env:
+          BUILD_VERSION: ${{ needs.version-check.outputs.tag }}
+        run: test -f "dist/mavericks-clang-22-cross-$BUILD_VERSION.pkg"
+      - name: Upload the cross pkg alone
+        uses: actions/upload-artifact@v7
+        with:
+          name: cross-pkg
+          path: dist/mavericks-clang-22-cross-*.pkg
 
       - name: Relink libc++/libc++abi as the libcxx22 runtime dylibs
         run: sh build/build-libcxx.sh
@@ -523,9 +553,10 @@ jobs:
     # Keep genuine Apple Silicon execution behind the existing required collect check. A run that
     # publishes nothing skips on-apple-silicon and may skip build-linux-dev; collect still runs, and a
     # publishing run has neither skipped (version-check decides both), so a failure there stops it.
-    needs: [version-check, build-cross, build-native, build-linux, on-apple-silicon, build-linux-dev]
+    needs: [version-check, tests, build-cross, build-native, build-linux, on-apple-silicon, build-linux-dev]
     if: >-
-      !cancelled() && needs.build-cross.result == 'success' && needs.build-native.result == 'success'
+      !cancelled() && needs.tests.result == 'success'
+      && needs.build-cross.result == 'success' && needs.build-native.result == 'success'
       && needs.build-linux.result == 'success'
       && (needs.on-apple-silicon.result == 'success' || (needs.on-apple-silicon.result == 'skipped' && needs.version-check.outputs.publish != 'yes'))
       && (needs.build-linux-dev.result == 'success' || (needs.build-linux-dev.result == 'skipped' && needs.version-check.outputs.publish != 'yes'))
@@ -754,6 +785,10 @@ jobs:
             must env TC=$I/clang22 sh tests/profile-runtime-test.sh
             must env TC=$I/clang22 sh tests/tbd-arch-test.sh
             must env TC=$I/clang22 LIBCXX_LIB=$I/libcxx22/lib LIBCXXABI_TESTS="$PWD/llvm-tests" sh tests/libcxxabi-suite-test.sh
+            # platform: these need 10.9's pkgbuild, PlistBuddy and a compiler, which is this run's clang22
+            for t in export-list fetch-recaulk package-manifest verify-relocatable-gate; do
+              must env CC=$I/clang22/bin/clang CXX=$I/clang22/bin/clang++ sh "tests/$t-test.sh"
+            done
 
   # Only a publishing run spends this macOS job: Renovate PRs and pushes to main publish nothing here
   # (a pin bump dispatches the release, which runs it). publish needs it, so no release skips it.
@@ -767,15 +802,12 @@ jobs:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - uses: Mavergreen/shipyard/.github/actions/install@v1
-      - name: Run the repo's tests
-        env:
-          BUILD_VERSION: ${{ needs.build-cross.outputs.version }}
-        run: |
-          set -eu
-          printf '%s\n' "$BUILD_VERSION" > VERSION
-          sh "$SHIPYARD_SCRIPTS/run-repo-tests.sh"
+      # platform: recaulk-headers checks the fetched Recaulk headers with a current Apple clang; clang22's own
+      #           include/recaulk would shadow them
+      - name: Recaulk's headers under Apple's clang
+        run: sh tests/recaulk-headers-test.sh
       - uses: actions/download-artifact@v8
-        with: { name: variant-cross, path: dist }
+        with: { name: cross-pkg, path: dist }
       - uses: actions/download-artifact@v8
         with: { name: clang22-libcxx-test, path: inputs }
       - name: Install and execute the cross toolchain on Apple Silicon
@@ -808,7 +840,7 @@ jobs:
       SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
 
   publish:
-    needs: [version-check, collect, scan, on-mavericks, on-apple-silicon, verify-linux]
+    needs: [version-check, tests, collect, scan, on-mavericks, on-apple-silicon, verify-linux]
     if: needs.collect.outputs.publish == 'yes'
     permissions:
       contents: write

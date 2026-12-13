@@ -22,11 +22,20 @@ assert {'on-mavericks','on-apple-silicon'} <= closure('publish'),'publish can by
 assert 'on-apple-silicon' in closure('collect'),'the required collect check can bypass the new target job'
 assert 'on-mavericks' in closure('on-apple-silicon'),'the Apple Silicon runner can start before the guest passes'
 apple='\n'.join(jobs['on-apple-silicon'])
-assert 0 <= apple.find('"$BUILD_VERSION" > VERSION') < apple.index('run-repo-tests.sh'),'Apple Silicon packaging fixtures need VERSION before the repo tests'
 assert set(n for n in jobs if '    runs-on: macos-26' in jobs[n]) == {'on-apple-silicon'},'release requires another Apple Silicon runner'
-assert 'variant-cross' in apple and 'build/test-installed-apple-silicon.sh' in apple,'Apple Silicon job must exercise the candidate installer'
+assert 'name: cross-pkg' in apple and 'build/test-installed-apple-silicon.sh' in apple,'Apple Silicon job must exercise the candidate installer'
+assert 'run-repo-tests.sh' not in apple and 'tests/recaulk-headers-test.sh' in apple,'the Apple Silicon job runs only recaulk-headers of the repo tests'
+cross='\n'.join(jobs['build-cross'])
+assert 'name: cross-pkg' in cross and 'path: dist/mavericks-clang-22-cross-*.pkg' in cross,'build-cross must upload the cross pkg alone'
+assert 'test -f "dist/mavericks-clang-22-cross-$BUILD_VERSION.pkg"' in cross,'the cross pkg must be the name test-installed installs'
+tests='\n'.join(jobs['tests'])
+assert '    runs-on: ubuntu-latest' in tests and 'if:' not in tests,'the repo tests run on Linux on every push'
+assert 0 <= tests.find('"$BUILD_VERSION" > VERSION') < tests.index('run-repo-tests.sh'),'packaging fixtures need VERSION before the repo tests'
+assert {'tests'} <= closure('publish') and 'tests' in closure('collect'),'publish and the required collect check can bypass the repo tests'
+assert "needs.tests.result == 'success'" in '\n'.join(jobs['collect']),'collect must fail when the repo tests do'
 guest='\n'.join(jobs['on-mavericks'])
 assert 'REQUIRE_DARWIN_EXECUTION=1' in guest and 'tests/smoke-native.sh' in guest,'Mavericks guest must execute the installed compiler and its output'
+assert 'for t in export-list fetch-recaulk package-manifest verify-relocatable-gate; do' in guest and 'must env CC=$I/clang22/bin/clang CXX=$I/clang22/bin/clang++ sh "tests/$t-test.sh"' in guest,'the macOS-only repo tests must pass in the guest with this run\'s clang22'
 collect='\n'.join(jobs['collect'])
 assert 'dist/clang22-*-linux-x86_64.tar.gz' in collect,'Linux archive excluded from release handoff'
 assert 'dist/clang22-*-linux-x86_64.manifest.json' in collect,'Linux manifest excluded from release handoff'
