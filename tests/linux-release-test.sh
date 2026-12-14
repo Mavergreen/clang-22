@@ -14,7 +14,7 @@ def closure(name):
  block='\n'.join(jobs[name]);m=re.search(r'^    needs: \[([^]]+)\]',block,re.M)
  direct=[] if not m else [n.strip() for n in m[1].split(',')]
  return set(direct).union(*(closure(n) for n in direct))
-assert {'build-linux','on-linux-mavericks','verify-linux'} <= closure('publish'),'publish can bypass Linux correctness gates'
+assert {'build-linux','on-mavericks-linux-built','verify-linux'} <= closure('publish'),'publish can bypass Linux correctness gates'
 assert 'build-linux' in closure('collect'),'collection can omit the Linux product'
 for name in ('build-cross', 'build-native'):
  assert '    runs-on: ubuntu-latest' in jobs[name],f'{name} still uses a Darwin build runner'

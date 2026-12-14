@@ -466,7 +466,7 @@ jobs:
           path: ${{ runner.temp }}/linux-witnesses.tar.gz
           if-no-files-found: error
 
-  on-linux-mavericks:
+  on-mavericks-linux-built:
     needs: [build-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -494,7 +494,7 @@ jobs:
           if-no-files-found: error
 
   verify-linux:
-    needs: [build-linux, on-linux-mavericks]
+    needs: [build-linux, on-mavericks-linux-built]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
