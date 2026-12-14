@@ -726,8 +726,8 @@ jobs:
       - name: Install mavericks-shipyard
         uses: Mavergreen/shipyard/.github/actions/install@v1
       # The guest gets the workspace, not this runner's shipyard checkout: bring in the scripts the tests
-      # source, and the pinned Longboat (components/longboat/version, CI only), verified against its
-      # release's SHA256SUMS.
+      # source, and the pinned Longboat (components/longboat/version, CI only) with its requires,
+      # verified against each release's SHA256SUMS.
       - name: Bring shipyard's scripts and the pinned Longboat into the workspace
         env:
           BUILD_VERSION: ${{ needs.build-cross.outputs.version }}
@@ -736,8 +736,7 @@ jobs:
           printf '%s\n' "$BUILD_VERSION" > VERSION
           git log -1 --format=%ct > .source-date-epoch
           cp -R "$SHIPYARD_SCRIPTS" .shipyard-scripts
-          lb="$(tr -d '[:space:]' < components/longboat/version)"
-          sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" longboat "$lb" "longboat-$lb.pkg" deps
+          sh "$SHIPYARD_SCRIPTS/install-products.sh" --fetch-to deps "longboat@$(tr -d '[:space:]' < components/longboat/version)"
           ls dist deps
       - name: Install clang22 and libcxx22 on Mac OS X 10.9 and run the C++ ABI and linker tests there
         uses: Mavergreen/mavericks-vm@v1
@@ -750,7 +749,7 @@ jobs:
             set -eu
             sw_vers
             sudo -n true || { echo "the guest's user cannot sudo without a password, and installer needs root"; exit 1; }
-            for p in deps/longboat-*.pkg; do sudo installer -pkg "$p" -target /; done
+            sh deps/install.sh || exit 1
             sudo /usr/local/mavergreen/longboat/bin/longboat sdk install 10.9
             for id in dev.mavergreen.clang.clang22 dev.mavergreen.clang.libcxx22; do
               if pkgutil --pkg-info "$id" >/dev/null 2>&1; then echo "Existing receipt: $id" >&2; exit 1; fi
