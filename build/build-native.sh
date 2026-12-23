@@ -160,7 +160,7 @@ missing="$(cd "$XRES" && find . -type f | while IFS= read -r h; do [ -e "$NRES/$
 [ -z "$missing" ] || { echo "FATAL: resource headers the cross build has and native lacks: $missing" >&2; exit 1; }
 [ -f "$NRES/arm_neon.h" ] || { echo "FATAL: no arm_neon.h in $NRES" >&2; exit 1; }
 
-cp -p "$CROSS_STAGE/lib/librecaulk.a" "$CROSS_STAGE/lib/librecaulk-libsystem.a" "$STAGE/lib/"
+cp -p "$CROSS_STAGE/lib/librecaulk.a" "$CROSS_STAGE/lib/librecaulk-libsystem.a" "$CROSS_STAGE/lib/librecaulk-rest.a" "$STAGE/lib/"
 install -d "$STAGE/share/recaulk"
 cp -p "$CROSS_STAGE/share/recaulk/libsystem-overrides.txt" "$STAGE/share/recaulk/"
 rm -rf "$STAGE/include/recaulk"

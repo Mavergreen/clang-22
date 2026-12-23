@@ -271,35 +271,36 @@ if [ -n "$BOOTSTRAP" ]; then set -- --no-default-config --target=arm64-apple-mac
 rm -f "$RT64/librecaulk-arm64.a"
 "$BUILD_TOOLS/llvm-ar" rcs "$RT64/librecaulk-arm64.a" "$RT64/recaulk-arm64-stub.o"
 "$LIPO" -create "$RECAULK_A" "$RT64/librecaulk-arm64.a" -output "$STAGE/lib/librecaulk.a"
-# librecaulk-libsystem.a: the Recaulk members that define a name 10.9's libSystem also exports
-# (pthread_get_stacksize_np, sysconf, close, posix_spawn and the rest). ld64.lld binds each name to
-# whichever of an archive and a dylib it reaches first, so with these only at the tail a link that names
-# -lSystem itself, as rustc's does, bound libSystem's: pthread_get_stacksize_np reported 512 KB for the
-# main thread of a program 10.9 gives 8 MB. The cfgs put this archive AHEAD of the program's inputs
-# (tests/recaulk-libsystem-order-test.sh). Only these members: the rest of librecaulk.a stays at the
-# tail, so a program's own definitions of the C++ ABI names still win (tests/own-cxxabi-link-test.sh),
-# and an object of the program's own that defines one of these names still wins too, as an archive
-# member loads only for a name still undefined. Derived from the pinned Recaulk and SDK, never listed by
-# hand, and refused without pthread_get_stacksize_np, the reason it exists. Checked by symbol, never by
-# member name: Recaulk renamed that member (mp- to recaulk-) in 20261121.x, and a name check broke the build.
-RS="$RT64/recaulk-libsystem"; rm -rf "$RS"; mkdir -p "$RS/members"
-"$BUILD_TOOLS/llvm-nm" -gU --just-symbol-name "$SDK/usr/lib/libSystem.B.dylib" "$SDK"/usr/lib/system/*.dylib \
-  | grep -v -e '^$' -e ':$' | sort -u > "$RS/libsystem-names"
-"$BUILD_TOOLS/llvm-nm" -gU -A "$RECAULK_A" | awk -F': ' '{ n = split($1, p, ":"); split($2, f, " "); print p[n], f[3] }' \
-  | awk 'NR == FNR { sys[$1] = 1; next } ($2 in sys) { print $1, $2 }' "$RS/libsystem-names" - > "$RS/overrides"
-awk '{ print $1 }' "$RS/overrides" | sort -u > "$RS/member-list"
-awk '{ print $2 }' "$RS/overrides" | sort -u > "$RS/symbols"
-grep -qx '_pthread_get_stacksize_np' "$RS/symbols" \
-  || { echo "FATAL: no librecaulk.a member overrides libSystem's pthread_get_stacksize_np: $(tr '\n' ' ' < "$RS/member-list")" >&2; exit 1; }
-( cd "$RS/members" && xargs "$BUILD_TOOLS/llvm-ar" x "$RECAULK_A" < "$RS/member-list" )
-rm -f "$RS/x86_64.a"
-( cd "$RS/members" && xargs "$BUILD_TOOLS/llvm-ar" rcs "$RS/x86_64.a" < "$RS/member-list" )
-"$LIPO" -create "$RS/x86_64.a" "$RT64/librecaulk-arm64.a" -output "$STAGE/lib/librecaulk-libsystem.a"
-# The names those members override, one per line, for shipyard's conformance check: a product binary
-# that imports one of them from libSystem was linked without Recaulk's copy.
+# librecaulk-libsystem.a and librecaulk-rest.a: Recaulk's own split of librecaulk.a (its README, "The libSystem
+# pair"). librecaulk-libsystem.a holds the members that define a name 10.9's libSystem exports
+# (pthread_get_stacksize_np, sysconf, close, posix_spawn and the rest), librecaulk-rest.a every other member, and
+# no member is in both, so a link under -Wl,-all_load or -ObjC loads each once (tests/recaulk-all-load-test.sh).
+# ld64.lld binds each name to whichever of an archive and a dylib it reaches first, so with these only at the
+# tail a link that names -lSystem itself, as rustc's does, bound libSystem's: pthread_get_stacksize_np reported
+# 512 KB for the main thread of a program 10.9 gives 8 MB. The cfgs put librecaulk-libsystem.a AHEAD of the
+# program's inputs (tests/recaulk-libsystem-order-test.sh) and librecaulk-rest.a at the tail, so a program's own
+# definitions of the C++ ABI names still win (tests/own-cxxabi-link-test.sh). Recaulk decides the split, so the
+# toolchain copies it; refused without pthread_get_stacksize_np, the reason it exists.
+RECAULK_LIB="$(dirname "$RECAULK_A")"
+RECAULK_OVERRIDES="$(dirname "$RECAULK_LIB")/share/recaulk/libsystem-overrides.txt"
+grep -qx '_pthread_get_stacksize_np' "$RECAULK_OVERRIDES" \
+  || { echo "FATAL: Recaulk's libsystem-overrides.txt does not name pthread_get_stacksize_np" >&2; exit 1; }
+# Each archive's arm64 slice is its own stub, defining its own hidden name, so the two never collide.
+for part in libsystem rest; do
+  printf '%s\n' "__attribute__((visibility(\"hidden\"))) const char mavergreen_recaulk_${part}_arm64_stub = 0;" \
+    > "$RT64/recaulk-$part-arm64-stub.c"
+  "$BUILD_CC" "${1+"$@"}" -arch arm64 -mmacosx-version-min="$HOST_MACOS_MIN" -isysroot "$HOST_SDK" \
+    -c "$RT64/recaulk-$part-arm64-stub.c" -o "$RT64/recaulk-$part-arm64-stub.o"
+  rm -f "$RT64/librecaulk-$part-arm64.a"
+  "$BUILD_TOOLS/llvm-ar" rcs "$RT64/librecaulk-$part-arm64.a" "$RT64/recaulk-$part-arm64-stub.o"
+done
+"$LIPO" -create "$RECAULK_LIB/librecaulk-libsystem.a" "$RT64/librecaulk-libsystem-arm64.a" -output "$STAGE/lib/librecaulk-libsystem.a"
+"$LIPO" -create "$RECAULK_LIB/librecaulk-rest.a" "$RT64/librecaulk-rest-arm64.a" -output "$STAGE/lib/librecaulk-rest.a"
+# The names librecaulk-libsystem.a's members override, one per line, for shipyard's conformance check: a product
+# binary that imports one of them from libSystem was linked without Recaulk's copy.
 install -d "$STAGE/share/recaulk"
-cp "$RS/symbols" "$STAGE/share/recaulk/libsystem-overrides.txt"
-echo "    librecaulk-libsystem.a: $(tr '\n' ' ' < "$RS/member-list")"
+cp "$RECAULK_OVERRIDES" "$STAGE/share/recaulk/libsystem-overrides.txt"
+echo "    librecaulk-libsystem.a: $("$BUILD_TOOLS/llvm-ar" t "$RECAULK_LIB/librecaulk-libsystem.a" | grep -v '^__\.SYMDEF' | tr '\n' ' ')"
 rm -rf "$STAGE/include/recaulk"; cp -R "$RECAULK_INC/recaulk" "$STAGE/include/"
 
 # Where LLVM actually put the x86_64/10.9 C++ runtime. DISCOVERED, not assumed: LLVM lays per-target
@@ -377,14 +378,15 @@ CFG_TARGET="${TARGET_TRIPLE%"$MACOS_MIN"}"
 # --mavergreen-own-libcxx (patches/0007) tells clang the C++ library linked is the toolchain's
 # libc++, as clang++.cfg's portable-ld makes it, so the aligned and sized operators 10.9's own lacks are
 # available; without the cfgs, clang keeps its gates for the system's libc++.
-# librecaulk.a goes at the TAIL of the link, after every input the program names (clang's `$` config
+# librecaulk-rest.a goes at the TAIL of the link, after every input the program names (clang's `$` config
 # options are appended there, and only to a link), so it fills only what is still undefined: a program
 # that brings its own definitions, as rusty_v8's static libc++abi does for codex-cli, keeps them, with no
 # Recaulk member loaded beside them to collide (tests/own-cxxabi-link-test.sh). It still precedes
 # portable-ld's -lc++abi, so the pointer catch rules still beat the system's. A link that names the
 # system's -lc++ or -lc++abi itself now gets those vtables from it, and 10.9's catch rules.
-# The members that override a libSystem name are also in librecaulk-libsystem.a, which goes AHEAD of the
-# inputs (no `$`), so a link naming -lSystem itself still binds them (step 5).
+# The members that override a libSystem name are in librecaulk-libsystem.a instead, which goes AHEAD of the
+# inputs (no `$`), so a link naming -lSystem itself still binds them (step 5). lib/librecaulk.a, the two
+# together, stays for a link that names it; one that also relies on the cfgs duplicates under -all_load.
 # No system library follows it: each Recaulk member names the frameworks and libraries it needs
 # (LC_LINKER_OPTION), so a link gets them only by loading that member (tests/recaulk-autolink-test.sh).
 # A program that calls CoreFoundation, Security or the objc runtime itself names them, as with any cc.
@@ -404,7 +406,7 @@ printf '%s\n' \
   '-fno-cxx-modules' \
   '-Wl,-U,__availability_version_check' \
   '-Wl,<CFGDIR>/../lib/librecaulk-libsystem.a' \
-  '$-Wl,<CFGDIR>/../lib/librecaulk.a' \
+  '$-Wl,<CFGDIR>/../lib/librecaulk-rest.a' \
   > "$STAGE/bin/clang.cfg"
 # The C++ driver additionally links the toolchain's libc++ STATICALLY but GAP-FILLING, so every C++
 # executable is portable with no rpath: -nostdlib++ (don't pull the libc++ dylib) plus a portable-ld
@@ -424,7 +426,7 @@ printf '%s\n' \
   '-fno-cxx-modules' \
   '-Wl,-U,__availability_version_check' \
   '-Wl,<CFGDIR>/../lib/librecaulk-libsystem.a' \
-  '$-Wl,<CFGDIR>/../lib/librecaulk.a' \
+  '$-Wl,<CFGDIR>/../lib/librecaulk-rest.a' \
   '--ld-path=<CFGDIR>/portable-ld' \
   > "$STAGE/bin/clang++.cfg"
 # portable-ld: the real ld64.lld, then the x86_64 libc++ appended LAST, then the system's libc++abi it
@@ -472,7 +474,7 @@ echo "==> 6. compat guard: the toolchain's own Mach-O record their SDK pins"
 set --
 for f in "$STAGE"/bin/* "$STAGE"/lib/*.a "$STAGE"/lib/*.dylib; do
   [ -f "$f" ] && [ ! -L "$f" ] || continue
-  case "${f##*/}" in libc++*|libunwind*|librecaulk.a|librecaulk-libsystem.a) continue ;; esac
+  case "${f##*/}" in libc++*|libunwind*|librecaulk.a|librecaulk-libsystem.a|librecaulk-rest.a) continue ;; esac
   if "$LIPO" -info "$f" >/dev/null 2>&1; then set -- ${1+"$@"} "$f"; fi
 done
 [ "$#" -gt 0 ] || { echo "FATAL: no host Mach-O found under $STAGE" >&2; exit 1; }
@@ -488,8 +490,8 @@ done
 # member's undefined symbols. libc++'s chrono.o imports clock_gettime (10.12+) by design, and the
 # Recaulk archive defines it in the final link; tests/smoke-target.sh proves that link on the
 # binary it builds. So these get only the per-slice rule the guard itself applies (sdk-pins.sh).
-# librecaulk.a and librecaulk-libsystem.a are left out: they are the prebuilt Recaulk release and members
-# of it, checked where it is built.
+# librecaulk.a, librecaulk-libsystem.a and librecaulk-rest.a are left out: they are the prebuilt Recaulk
+# release, checked where it is built.
 . "$SHIPYARD_SCRIPTS/sdk-pins.sh"
 for a in "$RTDIR/libc++.a"; do
   slices="$(sh "$SHIPYARD_SCRIPTS/macho-slices.sh" "$a")" || { echo "FATAL: $a is not a readable Mach-O" >&2; exit 1; }
