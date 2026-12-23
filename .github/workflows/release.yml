@@ -779,6 +779,7 @@ jobs:
             must env TC=$I/clang22 sh tests/arc-link-test.sh
             must env TC=$I/clang22 sh tests/own-cxxabi-link-test.sh
             must env TC=$I/clang22 sh tests/recaulk-libsystem-order-test.sh
+            must env TC=$I/clang22 sh tests/recaulk-all-load-test.sh
             must env TC=$I/clang22 sh tests/headerpad-test.sh
             must env TC=$I/clang22 sh tests/cxx-modules-test.sh
             must env TC=$I/clang22 sh tests/install-name-reexport-test.sh

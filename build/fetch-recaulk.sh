@@ -19,8 +19,16 @@ sh "$SHIPYARD_SCRIPTS/fetch_product_pkg.sh" recaulk "$RECAULK_VERSION" "$root" >
 [ -f "$root/lib/librecaulk-cxxabi-exports.a" ] \
   || { echo "FATAL: no lib/librecaulk-cxxabi-exports.a in the dev.mavergreen.recaulk payload (older than 20261025.4?)" >&2; exit 1; }
 
-rm -rf "$OUT"; mkdir -p "$OUT/lib" "$OUT/include"
-cp "$root/lib/librecaulk.a" "$root/lib/librecaulk-cxxabi-exports.a" "$OUT/lib/"
+for f in librecaulk-libsystem.a librecaulk-rest.a; do
+  [ -f "$root/lib/$f" ] \
+    || { echo "FATAL: no lib/$f in the dev.mavergreen.recaulk payload (older than the release that ships the libSystem pair?)" >&2; exit 1; }
+done
+[ -f "$root/share/recaulk/libsystem-overrides.txt" ] \
+  || { echo "FATAL: no share/recaulk/libsystem-overrides.txt in the dev.mavergreen.recaulk payload" >&2; exit 1; }
+rm -rf "$OUT"; mkdir -p "$OUT/lib" "$OUT/include" "$OUT/share/recaulk"
+cp "$root/lib/librecaulk.a" "$root/lib/librecaulk-libsystem.a" "$root/lib/librecaulk-rest.a" \
+  "$root/lib/librecaulk-cxxabi-exports.a" "$OUT/lib/"
+cp "$root/share/recaulk/libsystem-overrides.txt" "$OUT/share/recaulk/"
 cp -R "$root/include/recaulk" "$OUT/include/"
 
 # Must be for the target we cross-build against, not the host.

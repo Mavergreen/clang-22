@@ -1,0 +1,1 @@
+clang and clang++ now link a program with -Wl,-all_load or -ObjC, which failed with duplicate Recaulk symbols.
