@@ -35,6 +35,7 @@ for arch in x86_64 arm64; do
     x86_64)
       grep -Fx -- '-DLLVM_ENABLE_RUNTIMES=libcxx;compiler-rt' "$CONFIG_LOG"
       grep -Fx -- '-DLIBCXX_CXX_ABI=system-libcxxabi' "$CONFIG_LOG"
+      grep -Fx -- '-DLIBCXX_USE_COMPILER_RT=ON' "$CONFIG_LOG"
       grep -Fx -- '-DDARWIN_macosx_OVERRIDE_SDK_VERSION=10.9' "$CONFIG_LOG"
       grep -Fx -- '-DCOMPILER_RT_HAS_x86_64_BFLOAT16=ON' "$CONFIG_LOG"
       grep -Fx -- '--target=x86_64-apple-macos10.9' "$PROBE_LOG"
