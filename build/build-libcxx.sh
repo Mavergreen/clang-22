@@ -3,7 +3,8 @@
 #   usage: build-libcxx.sh [TARGET_STAGE [HOST_CLANG]]
 # build-libcxx.sh -- relink libcxx22, the runtime dylibs installed at $LIBCXX_PREFIX/lib, from what
 # build-cross.sh already staged. No compile: the bytes in libc++.a that clang22 users link statically
-# are the bytes in libcxx22.
+# are the bytes in libcxx22, less the int128 builtins clang22's copy drops (build-cross.sh keeps the
+# full archive at $WORK/libcxx-full for this link, so the dylib keeps exporting ___muloti4).
 #
 # ONE C++ ABI, the system's (build-cross.sh step 3). libc++.1.dylib is LLVM's libc++, built on
 # /usr/lib/libc++abi.dylib. libc++abi.1.dylib is not LLVM's libc++abi: it re-exports the system's and
@@ -79,6 +80,14 @@ RECAULK_A="$CROSS_STAGE/lib/librecaulk.a"
 RECAULK_EXPORTS_A="$WORK/recaulk/lib/librecaulk-cxxabi-exports.a"
 [ -f "$RECAULK_EXPORTS_A" ] || { echo "FATAL: $RECAULK_EXPORTS_A missing -- run build-cross.sh first" >&2; exit 1; }
 echo "==> runtimes archives: ${RTDIR#"$CROSS_STAGE"/}"
+LIBCXX_A="$WORK/libcxx-full/libc++.a"
+[ -f "$LIBCXX_A" ] || { echo "FATAL: $LIBCXX_A missing -- run build-cross.sh first" >&2; exit 1; }
+# The full archive and the stage's must be one build's: the same members, less the one build-cross.sh drops.
+AR="$(dirname "$CC")/llvm-ar"
+full_members="$("$AR" t "$LIBCXX_A" | grep -vx int128_builtins.cpp.o)" || { echo "FATAL: $AR t failed on $LIBCXX_A" >&2; exit 1; }
+stage_members="$("$AR" t "$RTDIR/libc++.a")" || { echo "FATAL: $AR t failed on $RTDIR/libc++.a" >&2; exit 1; }
+[ "$full_members" = "$stage_members" ] \
+  || { echo "FATAL: $LIBCXX_A is not the full archive of $RTDIR/libc++.a -- rerun build-cross.sh" >&2; exit 1; }
 
 EXP="$WORK/libcxx-exports"
 OUT="$LIBCXX_STAGE/lib"
@@ -89,7 +98,7 @@ rm -f "$OUT/libc++.1.dylib" "$OUT/libc++abi.1.dylib"
 echo "==> export lists"
 # llvm-nm warns "<archive>:<member>: no symbols" for each empty member (fstream.cpp.o, ...): expected,
 # so it is dropped; anything else nm says still reaches the log.
-mav_export_list "$RTDIR/libc++.a" > "$EXP/libc++.exp" 2> "$EXP/libc++.err" || { cat "$EXP/libc++.err" >&2; exit 1; }
+mav_export_list "$LIBCXX_A" > "$EXP/libc++.exp" 2> "$EXP/libc++.err" || { cat "$EXP/libc++.err" >&2; exit 1; }
 grep -v ': no symbols$' "$EXP/libc++.err" >&2 || true
 # Recaulk's libc++abi back-fills: its __cxa_ functions and the type_info objects (__ZTI/__ZTS).
 mav_export_list "$RECAULK_A" > "$EXP/recaulk.all" || exit 1
@@ -122,7 +131,7 @@ link -install_name @loader_path/libc++abi.1.dylib \
 # absolute name still loads this same file, so one copy runs in any load order (swift's 10.9.5 proof,
 # 2026-11-23). libc++abi.1.dylib keeps its absolute name, which keeps libc++abi single.
 link -install_name @rpath/libc++.1.dylib \
-  -Wl,-force_load,"$RTDIR/libc++.a" -Wl,-reexport_library,"$EXP/libc++abi.1-reexported-as.dylib" -Wl,-reexport-lc++abi "$RECAULK_A" \
+  -Wl,-force_load,"$LIBCXX_A" -Wl,-reexport_library,"$EXP/libc++abi.1-reexported-as.dylib" -Wl,-reexport-lc++abi "$RECAULK_A" \
   -Wl,-exported_symbols_list,"$EXP/libc++.exp" -o "$OUT/libc++.1.dylib"
 
 echo "OK: libcxx22 staged at $LIBCXX_STAGE"

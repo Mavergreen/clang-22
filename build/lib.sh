@@ -89,6 +89,17 @@ mav_pin_builtins_min_ver() {  # $1 builtin-config-ix.cmake, $2 version
     && mv "$1.tmp" "$1"
 }
 
+# Every symbol ARCHIVE's x86_64 slice defines with external linkage, private external included,
+# LC_ALL=C sort -u: what two archives loaded whole (-all_load) would both define. Fails if nm does.
+mav_defined_externals() {  # $1 archive
+  # llvm-nm says "<archive>:<member>: no symbols" for each empty member: expected, so dropped.
+  _mde_err="$(mktemp "${TMPDIR:-/tmp}/mde.XXXXXX")" || return 1
+  _mde="$("${NM:-nm}" -gUm -arch x86_64 "$1" 2> "$_mde_err")" \
+    || { cat "$_mde_err" >&2; rm -f "$_mde_err"; echo "mav_defined_externals: ${NM:-nm} -gUm -arch x86_64 failed on $1" >&2; return 1; }
+  grep -v ': no symbols$' "$_mde_err" >&2 || true; rm -f "$_mde_err"
+  printf '%s\n' "$_mde" | awk '/ external / {print $NF}' | LC_ALL=C sort -u
+}
+
 # The symbols a dylib relinked from ARCHIVE should export: every symbol `nm -gUm` reports defined and
 # external (weak ones included), LC_ALL=C sort -u. A `private external` symbol is hidden, and asking
 # the linker to export a hidden symbol is an error, so those are left out. Fails if nm does, rather

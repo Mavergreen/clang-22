@@ -88,6 +88,21 @@ the point of preferring a signature to a hash. Carrying the set LLVM publishes f
 their own trust model, not a widening of ours. Refresh the file if LLVM adds a release manager; the
 failure mode is a loud build failure at `gpg --verify`, never a silent downgrade.
 
+## clang22's libc++.a is not upstream's archive
+
+Deviation from upstream: `build/build-cross.sh` deletes `int128_builtins.cpp.o` from the `libc++.a`
+clang22 ships. Upstream builds that member (`___muloti4`, external) when `LIBCXX_USE_COMPILER_RT` is
+off, and the driver links compiler-rt's private-external `___muloti4` into every program, so a C++
+link with `-Wl,-all_load` defined it twice (`ld64.lld: error: duplicate symbol: __muloti4`, PR #79's
+10.9 guest, 2026-12-23). The build fails if `libc++.a` defines any symbol `libclang_rt.osx.a` defines,
+comparing the two archives' defined-symbol sets, so a new clash is found at build time, not at a
+user's link. libcxx22's `libc++.1.dylib` is still linked from the full archive and still exports
+`___muloti4`, because a program already linked against it may bind that name there.
+
+Revisit when a measurement shows no shipped family binary binds `___muloti4`, or any other int128
+builtin, from libcxx22's `libc++.1.dylib`: then build with `-DLIBCXX_USE_COMPILER_RT=ON` and drop the
+deletion and the full-archive copy.
+
 ## Lines, and the two variants a line ships
 
 A **line** is an LLVM major (this repo's root `UPSTREAM_VERSION` = 22.1.1, LINE 22). One repo ships

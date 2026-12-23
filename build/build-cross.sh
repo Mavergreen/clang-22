@@ -336,6 +336,27 @@ cmp -s "$ABI_CHECK/allowed" "$ABI_CHECK/recaulk" \
 own="$(grep -v '(undefined)' "$ABI_CHECK/libcxx.nm" | awk '{ print $NF }' | grep -E "$MAV_CXXABI_MACHINERY" | LC_ALL=C sort -u || true)"
 [ -z "$own" ] || { echo "FATAL: libc++.a defines C++ ABI machinery, so a second libc++abi would ship:" >&2; printf '%s\n' "$own" >&2; exit 1; }
 echo "    C++ ABI: libc++ needs $(wc -l < "$ABI_CHECK/needs" | tr -d ' ') back-filled name(s) beyond 10.9's libc++abi, defines none of its own"
+# spec: one definition per builtin (INGREDIENTS.md, "clang22's libc++.a is not upstream's
+# archive"). Upstream builds libc++'s int128_builtins.cpp (___muloti4, external) when
+# LIBCXX_USE_COMPILER_RT is off, and the driver links compiler-rt's private-external copy into every
+# program, so -all_load over a C++ link defined it twice (PR #79's 10.9 guest, 2026-12-23). libcxx22's
+# dylib exports it today, so build-libcxx.sh links it from the full archive kept here, and only the
+# archive clang22 ships loses the member. A rerun whose install left the stripped archive in place
+# keeps the full copy it made before.
+LIBCXX_FULL="$WORK/libcxx-full"
+if "$BUILD_TOOLS/llvm-ar" t "$RTDIR/libc++.a" | grep -qx int128_builtins.cpp.o; then
+  rm -rf "$LIBCXX_FULL"; mkdir -p "$LIBCXX_FULL"
+  cp "$RTDIR/libc++.a" "$LIBCXX_FULL/libc++.a"
+  "$BUILD_TOOLS/llvm-ar" d "$RTDIR/libc++.a" int128_builtins.cpp.o
+fi
+"$BUILD_TOOLS/llvm-ar" t "$LIBCXX_FULL/libc++.a" 2>/dev/null | grep -qx int128_builtins.cpp.o \
+  || { echo "FATAL: no full libc++.a at $LIBCXX_FULL for libcxx22's link -- remove $RTDIR/libc++.a and rerun" >&2; exit 1; }
+mav_defined_externals "$RTDIR/libc++.a" > "$ABI_CHECK/libcxx.defs" || exit 1
+mav_defined_externals "$STAGE/lib/clang/$CLANG_LINE/lib/darwin/libclang_rt.osx.a" > "$ABI_CHECK/builtins.defs" || exit 1
+[ -s "$ABI_CHECK/builtins.defs" ] || { echo "FATAL: libclang_rt.osx.a defines nothing, so the clash check would check nothing" >&2; exit 1; }
+clash="$(LC_ALL=C comm -12 "$ABI_CHECK/libcxx.defs" "$ABI_CHECK/builtins.defs")"
+[ -z "$clash" ] || { echo "FATAL: libc++.a defines what libclang_rt.osx.a defines, so -all_load links fail:" >&2; printf '%s\n' "$clash" >&2; exit 1; }
+echo "    builtins: libc++.a defines none of libclang_rt.osx.a's $(wc -l < "$ABI_CHECK/builtins.defs" | tr -d ' ') symbols"
 RTREL="${RTDIR#"$STAGE"/}"          # e.g. lib/x86_64-apple-macos10.9
 echo "    target C++ runtime: $RTREL"
 
