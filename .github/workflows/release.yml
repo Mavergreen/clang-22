@@ -15,6 +15,10 @@ on:
         description: "Cut a local -mavericks.(N+1) repackage for the current upstream"
         type: boolean
         default: false
+      reconcile:
+        description: "Set by retry-release.yml's re-dispatch; the release decision gates it like a push"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -900,3 +904,16 @@ jobs:
       product: clang22
       release-mode: ${{ needs.version-check.outputs.mode }}
       artifact: mavericks-clang
+
+  # Re-dispatches the release when publish lost its tag to another run, or when a gate job no runner took
+  # (on-apple-silicon, 51391645193) skipped a publishing run's publish. The version is version-check's tag,
+  # the value collect hands publish: in a runner loss collect is skipped and its outputs are empty.
+  retry:
+    needs: [version-check, publish]
+    if: always() && (needs.publish.result == 'failure' || (needs.publish.result == 'skipped' && needs.version-check.outputs.publish == 'yes'))
+    permissions: { contents: read, actions: write }
+    uses: Mavergreen/shipyard/.github/workflows/retry-release.yml@v1
+    with:
+      version: ${{ needs.version-check.outputs.tag }}
+      publish-result: ${{ needs.publish.result }}
+      publishing: ${{ needs.version-check.outputs.publish }}
