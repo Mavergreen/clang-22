@@ -13,6 +13,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from target_manifest import inventory
 
 
+def write_archive(root, tree, archive):
+    """tree (under root) as a gzipped tar named relative to root: sorted, owner 0, every time 0."""
+    with archive.open('wb') as raw, gzip.GzipFile(filename='',fileobj=raw,mode='wb',mtime=0) as zipped, tarfile.open(fileobj=zipped,mode='w') as tar:
+        for p in [tree, *sorted(tree.rglob('*'))]:
+            info=tar.gettarinfo(str(p),arcname=p.relative_to(root).as_posix())
+            info.uid=info.gid=0;info.uname=info.gname='';info.mtime=0
+            if info.isfile():
+                with p.open('rb') as content: tar.addfile(info,content)
+            else: tar.addfile(info)
+
+
 def package(prefix, dist):
     identity = json.loads((prefix/'share/clang22/identity.json').read_text())
     version = identity['version']
@@ -28,13 +39,7 @@ def package(prefix, dist):
         manifest = root/(name+'.manifest.json')
         manifest.write_text(json.dumps(dict(identity=identity,files=records), sort_keys=True, indent=2)+'\n')
         archive = root/(name+'.tar.gz')
-        with archive.open('wb') as raw, gzip.GzipFile(filename='',fileobj=raw,mode='wb',mtime=0) as zipped, tarfile.open(fileobj=zipped,mode='w') as tar:
-            for p in [tree, *sorted(tree.rglob('*'))]:
-                info=tar.gettarinfo(str(p),arcname=p.relative_to(root).as_posix())
-                info.uid=info.gid=0;info.uname=info.gname='';info.mtime=0
-                if info.isfile():
-                    with p.open('rb') as content: tar.addfile(info,content)
-                else: tar.addfile(info)
+        write_archive(root, tree, archive)
         archive.replace(dist/archive.name)
         manifest.replace(dist/manifest.name)
     print(dist/(name+'.tar.gz'))

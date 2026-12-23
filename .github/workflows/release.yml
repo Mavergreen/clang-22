@@ -549,15 +549,45 @@ jobs:
           path: ${{ runner.temp }}/linux-dev-work/linux-dev-dist/llvm22-dev-*-linux-x86_64.tar.gz
           if-no-files-found: error
 
+  # libcxx22 for a Linux host: libc++.so.1 and libc++abi.so.1 built by the pinned clang22 in the locked
+  # baseline (so the glibc floor is the baseline's), which collect lays over the libcxx22 pkg's tree.
+  build-libcxx-linux:
+    needs: [version-check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: Mavergreen/shipyard/.github/actions/install@v1
+      - name: Build and check in the locked baseline
+        env:
+          BUILD_VERSION: ${{ needs.version-check.outputs.tag }}
+        run: |
+          printf '%s\n' "$BUILD_VERSION" > VERSION
+          mkdir -p "$RUNNER_TEMP/libcxx-linux-work"
+          sh "$SHIPYARD_SCRIPTS/stage-apt-debs.sh" build/linux
+          docker build --build-arg "BASE_IMAGE=$(cat build/linux/base-image)" -t clang22-linux-build build/linux
+          docker run --rm -v "$PWD:/src:ro" -v "$SHIPYARD_SCRIPTS:/shipyard:ro" \
+            -v "$RUNNER_TEMP/libcxx-linux-work:/work" -w /src \
+            -e SHIPYARD_SCRIPTS=/shipyard -e MAVERICKS_WORK=/work -e HOME=/work/home \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/src \
+            clang22-linux-build sh build/build-libcxx-linux.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: libcxx-linux-part
+          path: ${{ runner.temp }}/libcxx-linux-work/libcxx-linux-dist/libcxx-linux-part.tar.gz
+          if-no-files-found: error
+
   collect:
     # Keep genuine Apple Silicon execution behind the existing required collect check. A run that
     # publishes nothing skips on-apple-silicon and may skip build-linux-dev; collect still runs, and a
     # publishing run has neither skipped (version-check decides both), so a failure there stops it.
-    needs: [version-check, tests, build-cross, build-native, build-linux, on-apple-silicon, build-linux-dev]
+    needs: [version-check, tests, build-cross, build-native, build-linux, build-libcxx-linux, on-apple-silicon, build-linux-dev]
     if: >-
       !cancelled() && needs.tests.result == 'success'
       && needs.build-cross.result == 'success' && needs.build-native.result == 'success'
-      && needs.build-linux.result == 'success'
+      && needs.build-linux.result == 'success' && needs.build-libcxx-linux.result == 'success'
       && (needs.on-apple-silicon.result == 'success' || (needs.on-apple-silicon.result == 'skipped' && needs.version-check.outputs.publish != 'yes'))
       && (needs.build-linux-dev.result == 'success' || (needs.build-linux-dev.result == 'skipped' && needs.version-check.outputs.publish != 'yes'))
     runs-on: ubuntu-latest   # spec: 2026-10-24 macOS runner exit -- signing, feeds and conformance are host-agnostic (shipyard publishes the same steps from Linux)
@@ -589,6 +619,16 @@ jobs:
       # install@v1 reads the product marker from the Linux archive instead of the pkg, so the two must agree.
       - name: The Linux archive's mavergreen.plist is the native pkg's
         run: sh build/check-linux-manifest.sh dist
+
+      - uses: actions/download-artifact@v8
+        with: { name: libcxx-linux-part, path: inputs }
+      # The pinned clang22 (not this release's) compiles the archive's two-image check.
+      - name: libcxx22's Linux archive, the pkg's tree plus the Linux shared libc++
+        run: |
+          set -eu
+          MAVERGREEN_CLANG22_CACHE="$RUNNER_TEMP/clang22-cache"; export MAVERGREEN_CLANG22_CACHE
+          CLANG22="$(sh "$SHIPYARD_SCRIPTS/fetch_clang22.sh" components/clang22)"; export CLANG22
+          sh build/package-libcxx-linux.sh dist inputs/libcxx-linux-part.tar.gz
 
       # The body travels IN the artifact: publish-release.yml does not check out the repo. One call
       # writes the file both sign_and_appcast.sh invocations below (native + cross) and the Release
@@ -696,6 +736,7 @@ jobs:
             dist/clang22-*-linux-x86_64.tar.gz
             dist/clang22-*-macos-*.tar.gz
             dist/libcxx22-*-macos-x86_64.tar.gz
+            dist/libcxx22-*-linux-x86_64.tar.gz
             dist/clang22-*-linux-x86_64.manifest.json
 
   # The one place 10.9's own libc++abi and dyld meet what this release ships. The native toolchain and

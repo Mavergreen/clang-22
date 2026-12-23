@@ -195,6 +195,8 @@ installs the guest's SDK for CI, and nothing of it ships.
 - shipyard-cmake-only:build/configure-linux.sh: configures that same locked Linux bootstrap with Ubuntu CMake; no Mac CMake binary can execute in the baseline container. Reconsider with a Linux CMake product.
 - shipyard-cmake-only:build/build-linux-dev.sh: builds the llvm22-dev linux-x86_64 libraries in the same locked container with its Ubuntu CMake. Reconsider with a Linux CMake product.
 - shipyard-cmake-only:build/configure-linux-dev.sh: configures that build with the same Ubuntu CMake. Reconsider with a Linux CMake product.
+- shipyard-cmake-only:build/build-libcxx-linux.sh: builds libcxx22's Linux shared libraries in the same locked container with its Ubuntu CMake. Reconsider with a Linux CMake product.
+- cxxabi:opt/mavergreen/libcxx22/lib/libc++abi.1.dylib: libcxx22's own libc++abi.1.dylib, the file its pkg installs, carried in its Linux archive because a Linux host installs that archive in place of the pkg's payload; exit: the pkg path's grandfathered cxxabi line retires, and this one with it
 - macos-runner:release.yml:on-apple-silicon: installs the arm64-hosted cross toolchain and exercises the shipped Mach-O tools, their arm64 output and the updater signature. Retain until an arm64 macOS guest can prove the same execution and installation on a Linux runner.
 - rosetta:build/test-installed-apple-silicon.sh: the arm64-hosted cross compiler emits Mavericks x86_64 witnesses by default. Require Rosetta for the cross package's runtime checks on Apple Silicon until those cross-generated witnesses can run in the Mavericks guest.
 - rosetta:tests/target/host-run.sh: preserves the existing Mac runtime-test policy when executing saved x86_64 witnesses on Apple Silicon, including profile-test Rosetta setup. Linux never calls this helper. Reconsider when Mac build jobs can execute the witnesses on an Intel host; before macOS 28 removes Rosetta.
@@ -253,9 +255,27 @@ remains separately fetched. It ships clang, lld, the LLVM tools `build/build-lin
 libclang and its `clang-c` headers, and libLTO with `llvm-c/lto.h` (cctools' ld64 dlopens it;
 `tests/libLTO-test.sh`). Declared gap, queued as "one component set on every host": unlike
 the Mac pkgs it lacks libclang-cpp, the shared libc++ (it has libc++.a for Darwin targets only),
-a Linux-host libc++, lib/cmake, the rest of the include/{clang,llvm,llvm-c,lld} headers, llvm-symbolizer,
+a Linux-host libc++ (libcxx22's Linux archive carries one), lib/cmake, the rest of the include/{clang,llvm,llvm-c,lld} headers, llvm-symbolizer,
 llvm-cxxfilt, llvm-size, llvm-config, clang-format, clang-scan-deps and the analyzers, and no linux-arm64
 archive exists.
+
+`libcxx22-<version>-linux-x86_64.tar.gz` is libcxx22 for a Linux host (`build/build-libcxx-linux.sh`, then
+`build/package-libcxx-linux.sh` in collect): the libcxx22 pkg's tree (its manifest and the two Darwin dylibs,
+since a Linux host installs this archive in place of the pkg's payload) plus this release's libc++ and
+libc++abi built for x86_64 Linux as shared libraries by the pinned clang22, in upstream's per-target layout:
+`lib/x86_64-unknown-linux-gnu/libc++.so.1` and `libc++abi.so.1` (regular files named by soname;
+`libc++.so.1` has RUNPATH `$ORIGIN` and NEEDS `libc++abi.so.1`), the generic headers in `include/c++/v1`
+and Linux's `__config_site` in `include/x86_64-unknown-linux-gnu/c++/v1`, so a 10.9 build on Linux never
+reads it. No linker script ships: a consumer links `libc++.so.1` by full path with `-nostdlib++`, adds
+`libc++abi.so.1` when its own code throws or catches (lld wants the personality routine's library on the
+line), and names their directory with an rpath. Neither needs libatomic; a consumer's 16-byte atomics are
+its own objects' libcalls, so it builds with `-mcx16` or links its own `-latomic`. Like the Darwin side it ships
+neither `libc++experimental.a` nor the C++ modules sources; revisit when a consumer asks for
+`-fexperimental-library` or `import std`. libcxx22 is the family's one libc++ on every host, so a product whose images
+pass std objects to each other on Linux links this one rather than carrying its own.
+`tests/libcxx-linux-test.sh` checks the shape, the one-libc++ gate (no ELF in the tree but `libc++.so.1`
+defines the generic_category guard) and two images agreeing on `generic_category()`; `--self` proves each
+check fails on a broken copy.
 
 `llvm22-dev-<version>-linux-x86_64.tar.gz` is a separate build (`build/build-linux-dev.sh`): the
 LLVM, clang and lld static libraries, headers, cmake modules and llvm-config for X86 and AArch64, built
