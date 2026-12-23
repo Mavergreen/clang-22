@@ -551,15 +551,16 @@ jobs:
 
   collect:
     # Keep genuine Apple Silicon execution behind the existing required collect check. A run that
-    # publishes nothing skips on-apple-silicon and may skip build-linux-dev; collect still runs, and a
-    # publishing run has neither skipped (version-check decides both), so a failure there stops it.
+    # publishes nothing skips on-apple-silicon, and one with dev != 'yes' skips build-linux-dev; each
+    # skip is accepted only under its job's own gate, and a publishing run has dev == 'yes', so a
+    # failure in either stops it.
     needs: [version-check, tests, build-cross, build-native, build-linux, on-apple-silicon, build-linux-dev]
     if: >-
       !cancelled() && needs.tests.result == 'success'
       && needs.build-cross.result == 'success' && needs.build-native.result == 'success'
       && needs.build-linux.result == 'success'
       && (needs.on-apple-silicon.result == 'success' || (needs.on-apple-silicon.result == 'skipped' && needs.version-check.outputs.publish != 'yes'))
-      && (needs.build-linux-dev.result == 'success' || (needs.build-linux-dev.result == 'skipped' && needs.version-check.outputs.publish != 'yes'))
+      && (needs.build-linux-dev.result == 'success' || (needs.build-linux-dev.result == 'skipped' && needs.version-check.outputs.dev != 'yes'))
     runs-on: ubuntu-latest   # spec: 2026-10-24 macOS runner exit -- signing, feeds and conformance are host-agnostic (shipyard publishes the same steps from Linux)
     outputs:
       version: ${{ needs.build-cross.outputs.version }}
