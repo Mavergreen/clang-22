@@ -70,7 +70,7 @@ for drv in clang clang++; do
     || { grep -E 'error|duplicate' "$t/$drv.log"; fail "$drv: a program bringing its own static libc++abi does not link"; }
   # -t names each archive member as it is loaded.
   while read -r m; do
-    ! grep -q -F "librecaulk.a($m)" "$t/$drv.log" || fail "$drv: librecaulk.a($m) was loaded beside the program's own libc++abi"
+    ! grep -q -E "librecaulk(-rest|-libsystem)?\\.a\\($m\\)" "$t/$drv.log" || fail "$drv: Recaulk's $m was loaded beside the program's own libc++abi"
   done < "$t/shared-members"
   grep -q -F 'libownabi.a(private_typeinfo.o)' "$t/$drv.log" || fail "$drv: the program's own private_typeinfo.o was not loaded"
 done

@@ -18,8 +18,11 @@ B=build/build-cross.sh
 n="$(grep -c -x -F "  '-isystem <CFGDIR>/../include/recaulk' \\" "$B" || true)"
 [ "$n" = 2 ] || fail "$B: want 2 recaulk -isystem cfg lines, got $n"
 # At the tail of the link (`$`), so a program's own definitions win: tests/own-cxxabi-link-test.sh.
-n="$(grep -c -x -F "  '\$-Wl,<CFGDIR>/../lib/librecaulk.a' \\" "$B" || true)"
-[ "$n" = 2 ] || fail "$B: want 2 tail librecaulk.a cfg lines, got $n"
+n="$(grep -c -x -F "  '\$-Wl,<CFGDIR>/../lib/librecaulk-rest.a' \\" "$B" || true)"
+[ "$n" = 2 ] || fail "$B: want 2 tail librecaulk-rest.a cfg lines, got $n"
+# Never librecaulk.a beside librecaulk-libsystem.a: the two share members, which -all_load loads twice.
+n="$(grep -c -F "<CFGDIR>/../lib/librecaulk.a'" "$B" || true)"
+[ "$n" = 0 ] || fail "$B: a cfg names librecaulk.a beside librecaulk-libsystem.a ($n lines)"
 # Its libSystem-overriding members AHEAD of the inputs, so -lSystem named first still binds Recaulk's:
 # tests/recaulk-libsystem-order-test.sh.
 n="$(grep -c -x -F "  '-Wl,<CFGDIR>/../lib/librecaulk-libsystem.a' \\" "$B" || true)"
