@@ -52,6 +52,14 @@ want="$(printf '%s\n' _mg_autohid _mg_pub _mg_weak)"
 $got
 want:
 $want"
+# mav_defined_externals, the builtins-clash guard's set (build-cross.sh), lists every defined external,
+# hidden ones too: a private-external builtin in libclang_rt.osx.a clashes under -all_load all the same.
+got="$(mav_defined_externals "$T/libt.a")" || fail "mav_defined_externals failed"
+want_defs="$(printf '%s\n' _mg_autohid _mg_hid _mg_pub _mg_weak _mg_weakhid)"
+[ "$got" = "$want_defs" ] || fail "mav_defined_externals printed:
+$got
+want:
+$want_defs"
 # A fat archive whose arm64 slice is a stub, as librecaulk.a's is: still the x86_64 list, whatever the
 # host's arch (nm reads only the host's slice unless told). Needs a cc that targets arm64.
 if printf 'int mg_stub;\n' | "${CC:-cc}" -arch arm64 -x c -c - -o "$T/stub.o" 2>/dev/null; then
