@@ -88,20 +88,31 @@ the point of preferring a signature to a hash. Carrying the set LLVM publishes f
 their own trust model, not a widening of ours. Refresh the file if LLVM adds a release manager; the
 failure mode is a loud build failure at `gpg --verify`, never a silent downgrade.
 
-## clang22's libc++.a is not upstream's archive
+## libc++ takes its builtins from compiler-rt
 
-Deviation from upstream: `build/build-cross.sh` deletes `int128_builtins.cpp.o` from the `libc++.a`
-clang22 ships. Upstream builds that member (`___muloti4`, external) when `LIBCXX_USE_COMPILER_RT` is
-off, and the driver links compiler-rt's private-external `___muloti4` into every program, so a C++
-link with `-Wl,-all_load` defined it twice (`ld64.lld: error: duplicate symbol: __muloti4`, PR #79's
-10.9 guest, 2026-12-23). The build fails if `libc++.a` defines any symbol `libclang_rt.osx.a` defines,
-comparing the two archives' defined-symbol sets, so a new clash is found at build time, not at a
-user's link. libcxx22's `libc++.1.dylib` is still linked from the full archive and still exports
-`___muloti4`, because a program already linked against it may bind that name there.
+The Darwin runtimes build sets `LIBCXX_USE_COMPILER_RT=ON`, so libc++ leaves out
+`int128_builtins.cpp`, its own external `___muloti4`. The driver links compiler-rt's copy into every
+program, so with libc++'s copy in, a C++ link with `-Wl,-all_load` defined it twice
+(`ld64.lld: error: duplicate symbol: __muloti4`, PR #79's 10.9 guest, 2026-12-23). The build fails if
+`libc++.a` defines any symbol `libclang_rt.osx.a` defines, comparing the two archives'
+defined-symbol sets, so a new clash is found at build time, not at a user's link.
 
-Revisit when a measurement shows no shipped family binary binds `___muloti4`, or any other int128
-builtin, from libcxx22's `libc++.1.dylib`: then build with `-DLIBCXX_USE_COMPILER_RT=ON` and drop the
-deletion and the full-archive copy.
+libcxx22's `libc++.1.dylib` no longer exports `___muloti4` (from 22.1.8-mavericks.51). Measured first,
+2026-12-23: no Mach-O binds it, or any other int128 builtin, from libc++.
+- The latest release of all 60 public Mavergreen repos (63 pkgs, 1947 slices) reference `___muloti4`
+  nowhere, and bind no int128 builtin from libc++ (system or libcxx22).
+- The release before each of those for every product that requires libcxx22 or clang22
+  (antigravity-cli 20261223.1, claude-code 20261223.2, golang-126 1.26.12-mavericks.17, golang-127
+  1.27.5-mavericks.17, rust 1.100.1-mavericks.18, swift 6.4.3-mavericks.1, clang-22
+  22.1.8-mavericks.48), and the newer antigravity-cli 20261223.3 and rust 1.100.1-mavericks.20: 0 of
+  823 Mach-O files reference `___muloti4`, and none binds an int128 builtin from libc++; the 556
+  int128 references bind libSystem or stay flat in static archives (`llvm-nm -m` over every
+  component's payload).
+- Wowfunhappy's `libc++.1.dylib` exported `___muloti4`, but `tests/fixtures/parity/excluded.txt`
+  already leaves it out of the interface libcxx22 keeps for programs built against his, as a builtin.
+  UNVERIFIED: whether a program outside the family binds it from his.
+For .50 alone, clang22's `libc++.a` dropped the member after libcxx22's dylib was linked from the
+full archive.
 
 ## Lines, and the two variants a line ships
 
