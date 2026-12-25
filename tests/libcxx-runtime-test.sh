@@ -122,4 +122,20 @@ fi
 # The dlopen really loaded the system libc++, so the coexistence claim is a fact, not a no-op.
 grep -q '[ :]/usr/lib/libc++\.1\.dylib$' "$t/libs" \
   || { echo "FAIL: the system /usr/lib/libc++.1.dylib never loaded into the process" >&2; exit 1; }
+
+# The default cfg (QUEUE 379): a link that names libcxx22's libc++.1.dylib takes libc++ from it alone.
+# Its portable-ld used to append a load_hidden libc++.a anyway, and with two libc++ in the image
+# iostream died of SIGBUS on 10.9.
+echo "==> the default cfg links libcxx22 with no private libc++ beside it"
+printf '#include <iostream>\nint main() { std::cout << "iostream ok" << std::endl; return 0; }\n' > "$t/cfg.cc"
+"$TC/bin/clang++" "$t/cfg.cc" -nostdlib++ "$LIBCXX_LIB/libc++.1.dylib" -Wl,-rpath,"$LIBCXX_LIB" -o "$t/cfg" \
+  || { echo "FAIL: the default cfg cannot link a program against libcxx22" >&2; exit 1; }
+rep="$(NM="$NM" OTOOL="$OTOOL" sh "$SHIPYARD_SCRIPTS/macho-libcxx.sh" "$t/cfg")" \
+  || { echo "FAIL: macho-libcxx.sh cannot read the default-cfg program" >&2; exit 1; }
+printf '%s\n' "$rep" | grep -q '^x86_64 loads @rpath/libc++\.1\.dylib$' \
+  || { echo "FAIL: the default-cfg program does not load libcxx22's libc++:" >&2; printf '%s\n' "$rep" >&2; exit 1; }
+printf '%s\n' "$rep" | grep -q '^x86_64 image .* no-guard ' \
+  || { echo "FAIL: the default-cfg program carries a libc++ of its own beside libcxx22's:" >&2; printf '%s\n' "$rep" >&2; exit 1; }
+got="$(run "$t/cfg" 2>&1)" || { echo "FAIL: the default-cfg program failed: $got" >&2; exit 1; }
+[ "$got" = "iostream ok" ] || { echo "FAIL: the default-cfg program printed '$got'" >&2; exit 1; }
 echo "OK libcxx-runtime"
