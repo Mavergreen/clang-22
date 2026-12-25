@@ -26,10 +26,10 @@ OUTDIR="$WORK/out"; mkdir -p "$OUTDIR"
 # pkg-only path), and the pkg's root is derived from it. libc++abi.1.dylib keeps its absolute install
 # name there too, a declared standalone deviation (INGREDIENTS.md).
 rm -rf "$PAYLOAD/Library" "$PAYLOAD/Applications" "$STAGE/mavergreen.plist"
-sh "$SHIPYARD_SCRIPTS/stage_standalone.sh" "$PAYLOAD" "libcxx${CLANG_LINE}" "$VER" x86_64 "$DIST/libcxx${CLANG_LINE}-$VER-macos-x86_64.tar.gz"
+sh "$SHIPYARD_SCRIPTS/stage_standalone.sh" "$PAYLOAD" "libcxx${CLANG_LINE}" "$VER" universal "$DIST/libcxx${CLANG_LINE}-$VER-macos-universal.tar.gz"
 PKGROOT="$WORK/pkgroot-libcxx"; rm -rf "$PKGROOT"
 sh "$SHIPYARD_SCRIPTS/stage_pkg_from_archive.sh" --repo "$HERE/.." \
-  "$DIST/libcxx${CLANG_LINE}-$VER-macos-x86_64.tar.gz" "$HERE/../packaging/libcxx${CLANG_LINE}.standalone-bundled" "$PKGROOT"
+  "$DIST/libcxx${CLANG_LINE}-$VER-macos-universal.tar.gz" "$HERE/../packaging/libcxx${CLANG_LINE}.standalone-bundled" "$PKGROOT"
 
 UPD_APP="${UPD_APP:-}"
 UPD_DIR="/Library/Application Support/Mavergreen"

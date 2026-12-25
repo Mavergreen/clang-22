@@ -1,0 +1,2 @@
+# Names libcxx22's libc++.1.dylib exports on one arch only, "<arch> <name>", LC_ALL=C sorted
+# (tests/libcxx-shape-test.sh). Empty until a build shows one; each needs its reason.

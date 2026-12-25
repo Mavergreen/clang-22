@@ -1,0 +1,1 @@
+libcxx22 now also runs on Apple Silicon: its libraries carry an arm64 slice for macOS 11 and later, and its standalone archive is now named macos-universal.

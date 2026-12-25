@@ -1,0 +1,4 @@
+# The C++ ABI names LLVM 22 libc++ for arm64-apple-macos11 needs that macOS 11's libc++abi lacks (the 11.0 and
+# 11.3 SDKs' libc++abi.tbd export the same set): Recaulk back-fills them (QUEUE 378), and build-libcxx.sh
+# exports them from libcxx22's arm64 libc++abi.1.dylib. Measured 2026-12-25; build-cross.sh holds it every build.
+___cxa_init_primary_exception

@@ -48,6 +48,8 @@ apple="$(sed -n '/^  on-apple-silicon:$/,/^  scan:$/p' "$W")"
 printf '%s\n' "$apple" | grep -q 'name: clang22-libcxx-test'
 printf '%s\n' "$apple" | grep -q 'export LIBCXX_LIB='
 grep -q 'libcxx-runtime cxxabi-interop' "$ROOT/build/test-installed-apple-silicon.sh"
+grep -q '^LIBCXX_ARCH=arm64 sh tests/libcxx-runtime-test.sh$' "$ROOT/build/test-installed-apple-silicon.sh" \
+  || { echo "FAIL: on-apple-silicon does not run libcxx22's arm64 slice (QUEUE 371)"; exit 1; }
 
 # The libcxx22 sign call, the whole continued command: its floor, title, pkg and feed dir.
 call="$(awk '

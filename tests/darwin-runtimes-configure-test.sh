@@ -47,7 +47,10 @@ for arch in x86_64 arm64; do
       grep -Fx -- "-DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld \"$work/recaulk/lib/librecaulk.a\"" "$CONFIG_LOG"
       ;;
     arm64)
-      grep -Fx -- '-DLLVM_ENABLE_RUNTIMES=compiler-rt' "$CONFIG_LOG"
+      grep -Fx -- '-DLLVM_ENABLE_RUNTIMES=libcxx;compiler-rt' "$CONFIG_LOG"
+      grep -Fx -- '-DLIBCXX_CXX_ABI=system-libcxxabi' "$CONFIG_LOG"
+      grep -Fx -- '-DLIBCXX_USE_COMPILER_RT=ON' "$CONFIG_LOG"
+      grep -Fx -- '-DLIBCXX_ENABLE_SHARED=OFF' "$CONFIG_LOG"
       grep -Fx -- '-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0' "$CONFIG_LOG"
       if grep -F -- 'BFLOAT16=ON' "$CONFIG_LOG"; then exit 1; fi
       grep -Fx -- '-DDARWIN_macosx_OVERRIDE_SDK_VERSION=11.3' "$CONFIG_LOG"

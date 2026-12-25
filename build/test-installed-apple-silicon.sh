@@ -36,6 +36,8 @@ for test in tbd-arch asm-sdk-version filecheck weak-bind-order reexport-referenc
   sh "tests/$test-test.sh"
 done
 REQUIRE_DARWIN_EXECUTION=1 sh tests/arm64-link-test.sh
+# libcxx22's arm64 slice (QUEUE 371) runs natively here: the only arm64 runtime proof before publish.
+LIBCXX_ARCH=arm64 sh tests/libcxx-runtime-test.sh
 
 updater='/Library/Application Support/Mavergreen/clang22-cross-updater.app/Contents/MacOS/clang22-cross-updater'
 # Check the linker's Mach-O signature outside the bundle resource-seal context.

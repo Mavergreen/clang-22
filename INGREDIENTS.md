@@ -114,6 +114,25 @@ libcxx22's `libc++.1.dylib` no longer exports `___muloti4` (from 22.1.8-maverick
 For .50 alone, clang22's `libc++.a` dropped the member after libcxx22's dylib was linked from the
 full archive.
 
+## libcxx22 for arm64
+
+libcxx22's `libc++.1.dylib` and `libc++abi.1.dylib` are fat (QUEUE 371): x86_64 at 10.9 on the 10.9 SDK,
+and arm64 at 11.0 on the 11.3 SDK, at the same paths and install names, so a consumer's x86_64 and
+arm64 slices link and load the same files and never pick one. The arm64 slice is LLVM's libc++ for
+`arm64-apple-macos11`, built on Linux beside the arm64 compiler-rt and kept out of the toolchain, on
+macOS 11's libc++abi: one C++ ABI, the system's, as on x86_64. That libc++abi lacks one name libc++
+22 needs, `___cxa_init_primary_exception` (`build/cxxabi-backfills-arm64.txt`; the 11.0 and 11.3 SDKs'
+`libc++abi.tbd` export the same set, measured 2026-12-25), which Recaulk back-fills for arm64 (QUEUE
+378) and the arm64 `libc++abi.1.dylib` exports. It needs no Recaulk otherwise, and carries no catch
+vtables: macOS 11's libc++abi catches by LLVM 22's rules. `build/build-cross.sh` holds the arm64
+`libc++.a` to arm64 alone, no Recaulk reference, no compiler-rt builtin and exactly those needs, and
+`tests/libcxx-shape-test.sh` checks each slice. A fat `libc++.1.dylib` loads on 10.9's dyld
+(`tests/libcxx-runtime-test.sh` passed against one, 2026-12-25). UNVERIFIED: the arm64 slice on macOS
+11.0 itself, where no box runs; it runs on macOS 27 (magnetic-babysitter) and on the release's
+on-apple-silicon job. The standalone archive is `libcxx22-VERSION-macos-universal.tar.gz`; a consumer
+bundling it in an x86_64 archive fetches it with `fetch_product_tar.sh --platform macos-universal
+--thin x86_64`.
+
 ## Lines, and the two variants a line ships
 
 A **line** is an LLVM major (this repo's root `UPSTREAM_VERSION` = 22.1.1, LINE 22). One repo ships
@@ -225,6 +244,8 @@ installs the guest's SDK for CI, and nothing of it ships.
 - shipyard-cmake-only:build/configure-linux-dev.sh: configures that build with the same Ubuntu CMake. Reconsider with a Linux CMake product.
 - shipyard-cmake-only:build/build-libcxx-linux.sh: builds libcxx22's Linux shared libraries in the same locked container with its Ubuntu CMake. Reconsider with a Linux CMake product.
 - cxxabi:opt/mavergreen/libcxx22/lib/libc++abi.1.dylib: libcxx22's own libc++abi.1.dylib, the file its pkg installs, carried in its Linux archive because a Linux host installs that archive in place of the pkg's payload; exit: the pkg path's grandfathered cxxabi line retires, and this one with it
+- arm64:usr/local/mavergreen/libcxx22/lib/*.dylib: remill and baude lift natively on Apple Silicon, so the chain (llvm22, QUEUE 372) needs the family's one libc++ for arm64 (QUEUE 371); revisit if remill drops its arm64 slice or Rosetta lifting is ruled good enough
+- arm64:opt/mavergreen/libcxx22/lib/*.dylib: the same fat dylibs, carried in libcxx22's Linux archive in place of the pkg's payload; retires with the line above
 - macos-runner:release.yml:on-apple-silicon: installs the arm64-hosted cross toolchain and exercises the shipped Mach-O tools, their arm64 output and the updater signature. Retain until an arm64 macOS guest can prove the same execution and installation on a Linux runner.
 - rosetta:build/test-installed-apple-silicon.sh: the arm64-hosted cross compiler emits Mavericks x86_64 witnesses by default. Require Rosetta for the cross package's runtime checks on Apple Silicon until those cross-generated witnesses can run in the Mavericks guest.
 - rosetta:tests/target/host-run.sh: preserves the existing Mac runtime-test policy when executing saved x86_64 witnesses on Apple Silicon, including profile-test Rosetta setup. Linux never calls this helper. Reconsider when Mac build jobs can execute the witnesses on an Intel host; before macOS 28 removes Rosetta.

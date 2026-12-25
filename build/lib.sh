@@ -59,13 +59,13 @@ mavericks_build_jobs() {
 # dylib against the 10.9 SDK's libc++abi and libSystem alone, leaving the rest to be looked up at run
 # time, and print the ABI names among what is left (the others, clock_gettime &c, are Recaulk's general
 # back-fills, which the toolchain's own links prove). CC is a clang that takes --no-default-config.
-mav_libcxx_abi_needs() {  # $1 CC, $2 SDK, $3 libc++.a, $4 scratch dir, $5 resource dir (optional)
-  _abi_cc=$1 _abi_sdk=$2 _abi_archive=$3 _abi_work=$4
+mav_libcxx_abi_needs() {  # $1 CC, $2 SDK, $3 libc++.a, $4 scratch dir, $5 resource dir (optional), $6 triple, $7 minimum
+  _abi_cc=$1 _abi_sdk=$2 _abi_archive=$3 _abi_work=$4 _abi_triple=${6:-x86_64-apple-macos10.9} _abi_min=${7:-10.9}
   if [ -n "${5:-}" ]; then set -- -resource-dir "$5"; else set --; fi
-  "$_abi_cc" "${1+"$@"}" --no-default-config --target=x86_64-apple-macos10.9 -isysroot "$_abi_sdk" -mmacosx-version-min=10.9 \
+  "$_abi_cc" "${1+"$@"}" --no-default-config "--target=$_abi_triple" -isysroot "$_abi_sdk" "-mmacosx-version-min=$_abi_min" \
     -fuse-ld=lld -dynamiclib -nostdlib++ -Wl,-force_load,"$_abi_archive" -lc++abi -Wl,-undefined,dynamic_lookup \
     -o "$_abi_work/abi-needs.dylib" 2> "$_abi_work/abi-needs.err" \
-    || { echo "mav_libcxx_abi_needs: could not link $_abi_archive against the 10.9 libc++abi:" >&2; cat "$_abi_work/abi-needs.err" >&2; return 1; }
+    || { echo "mav_libcxx_abi_needs: could not link $_abi_archive against the $_abi_triple libc++abi:" >&2; cat "$_abi_work/abi-needs.err" >&2; return 1; }
   "${NM:-nm}" -m "$_abi_work/abi-needs.dylib" > "$_abi_work/abi-needs.nm" || { echo "mav_libcxx_abi_needs: ${NM:-nm} failed" >&2; return 1; }
   grep -F '(dynamically looked up)' "$_abi_work/abi-needs.nm" | awk '{ print $3 }' | LC_ALL=C sort -u \
     | grep -E "$MAV_CXXABI_NAMES" || true
@@ -91,11 +91,12 @@ mav_pin_builtins_min_ver() {  # $1 builtin-config-ix.cmake, $2 version
 
 # Every symbol ARCHIVE's x86_64 slice defines with external linkage, private external included,
 # LC_ALL=C sort -u: what two archives loaded whole (-all_load) would both define. Fails if nm does.
-mav_defined_externals() {  # $1 archive
+mav_defined_externals() {  # $1 archive, $2 arch (default x86_64)
+  _mde_arch=${2:-x86_64}
   # llvm-nm says "<archive>:<member>: no symbols" for each empty member: expected, so dropped.
   _mde_err="$(mktemp "${TMPDIR:-/tmp}/mde.XXXXXX")" || return 1
-  _mde="$("${NM:-nm}" -gUm -arch x86_64 "$1" 2> "$_mde_err")" \
-    || { cat "$_mde_err" >&2; rm -f "$_mde_err"; echo "mav_defined_externals: ${NM:-nm} -gUm -arch x86_64 failed on $1" >&2; return 1; }
+  _mde="$("${NM:-nm}" -gUm -arch "$_mde_arch" "$1" 2> "$_mde_err")" \
+    || { cat "$_mde_err" >&2; rm -f "$_mde_err"; echo "mav_defined_externals: ${NM:-nm} -gUm -arch $_mde_arch failed on $1" >&2; return 1; }
   grep -v ': no symbols$' "$_mde_err" >&2 || true; rm -f "$_mde_err"
   printf '%s\n' "$_mde" | awk '/ external / {print $NF}' | LC_ALL=C sort -u
 }
@@ -106,7 +107,8 @@ mav_defined_externals() {  # $1 archive
 # than printing a short list a link would then quietly honour. -arch x86_64 because nm reads only the
 # host's slice of a fat archive, and librecaulk.a's arm64 slice is a stub (build-cross.sh step 5): on an
 # arm64 host the list would silently be the stub's.
-mav_export_list() {  # $1 archive
-  _mel="$("${NM:-nm}" -gUm -arch x86_64 "$1")" || { echo "mav_export_list: ${NM:-nm} -gUm -arch x86_64 failed on $1" >&2; return 1; }
+mav_export_list() {  # $1 archive, $2 arch (default x86_64)
+  _mel_arch=${2:-x86_64}
+  _mel="$("${NM:-nm}" -gUm -arch "$_mel_arch" "$1")" || { echo "mav_export_list: ${NM:-nm} -gUm -arch $_mel_arch failed on $1" >&2; return 1; }
   printf '%s\n' "$_mel" | awk '/ external / && !/ private external / {print $NF}' | LC_ALL=C sort -u
 }

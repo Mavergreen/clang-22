@@ -39,7 +39,12 @@ case "$arch" in
     floor=11.0
     sdk_version=11.3
     triple=arm64-apple-macos11
-    runtimes=compiler-rt
+    runtimes='libcxx;compiler-rt'
+    # platform: libcxx22's arm64 slice (QUEUE 371): libc++.a only, on the system's libc++abi like x86_64's.
+    # build-libcxx.sh links the dylib, with Recaulk's arm64 back-fills, so no shared libc++ is built here.
+    set -- "$@" -DLIBCXX_CXX_ABI=system-libcxxabi "-DLIBCXX_CXX_ABI_INCLUDE_PATHS=$source/libcxxabi/include" \
+      -DLIBCXX_ENABLE_NEW_DELETE_DEFINITIONS=ON -DLIBCXX_USE_COMPILER_RT=ON -DLIBCXX_INCLUDE_TESTS=OFF \
+      -DLIBCXX_ENABLE_SHARED=OFF
     ;;
   *)
     echo "configure-darwin-runtimes: unsupported target architecture: $arch" >&2

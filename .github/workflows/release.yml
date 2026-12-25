@@ -281,7 +281,7 @@ jobs:
           name: variant-libcxx
           path: |
             dist/libcxx*.pkg
-            dist/libcxx22-*-macos-x86_64.tar.gz
+            dist/libcxx22-*-macos-universal.tar.gz
             dist/build-info-libcxx.txt
 
       # Preserve modes, symlinks, and the exact source archive and its signature
@@ -740,7 +740,7 @@ jobs:
             dist/llvm22-dev-*-linux-x86_64.tar.gz
             dist/clang22-*-linux-x86_64.tar.gz
             dist/clang22-*-macos-*.tar.gz
-            dist/libcxx22-*-macos-x86_64.tar.gz
+            dist/libcxx22-*-macos-universal.tar.gz
             dist/libcxx22-*-linux-x86_64.tar.gz
             dist/clang22-*-linux-x86_64.manifest.json
 
