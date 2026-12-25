@@ -16,7 +16,7 @@ It ships three artifacts, built from the same source:
 
 3. libcxx22-*.pkg (installs into /usr/local/mavergreen/libcxx22)
    LLVM's libc++ and libc++abi from the same build, as runtime dylibs for
-   Mac OS X 10.9 (x86_64). Licensed Apache-2.0 WITH LLVM-exception. Recaulk
+   Mac OS X 10.9 (x86_64) and macOS 11 (arm64). Licensed Apache-2.0 WITH LLVM-exception. Recaulk
    (below) is linked in, not exported.
 
 Each toolchain .pkg also bakes in Recaulk (librecaulk.a plus its wrapper
