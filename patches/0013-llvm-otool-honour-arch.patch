@@ -1,0 +1,107 @@
+Mavergreen's own, not yet upstream: llvm-otool -arch reads the slice it names. LLVM 22.1.8 parses the
+option into ArchName, which only the non-Mach-O paths use, and never into MachODump.cpp's ArchFlags,
+which picks the slice, so `llvm-otool -arch arm64` on a fat file printed the host's slice and exited 0.
+Checks written against it passed without reading the slice they named (make's smoke test, 2026-12-25).
+
+It ends as cctools' otool does, measured on 10.9 (Xcode 6.2's): a slice a fat file or an archive lacks is
+an error, exit 1; `-arch all` and a repeated -arch print each slice under its arch; an unknown arch is
+exit 1; a thin file of another arch prints nothing and exits 0, to which this adds a warning. With no
+-arch, and in llvm-objdump, nothing changes.
+
+Drop it when the LLVM we pin honours -arch: tests/otool-arch-test.sh passes without it.
+
+--- a/llvm/tools/llvm-objdump/MachODump.cpp
++++ b/llvm/tools/llvm-objdump/MachODump.cpp
+@@ -84,6 +84,8 @@
+ static std::vector<std::string> ArchFlags;
+ 
+ static bool ArchAll = false;
++// llvm-otool was given -arch: a slice the file lacks ends as cctools' otool does.
++static bool OtoolArchFlags = false;
+ static std::string ThumbTripleName;
+ 
+ static StringRef ordinalName(const object::MachOObjectFile *, int);
+@@ -126,6 +128,17 @@
+   ArchFlags = InputArgs.getAllArgValues(OBJDUMP_arch_EQ);
+ }
+ 
++void objdump::setOtoolArchFlags(std::vector<std::string> Flags) {
++  for (const std::string &Flag : Flags)
++    if (Flag != "all" && !MachOObjectFile::isValidArch(Flag)) {
++      WithColor::error(errs(), "llvm-otool")
++          << "unknown architecture specification flag: -arch " << Flag << "\n";
++      exit(1);
++    }
++  ArchFlags = std::move(Flags);
++  OtoolArchFlags = !ArchFlags.empty();
++}
++
+ static const Target *GetTarget(const MachOObjectFile *MachOObj,
+                                const char **McpuDefault,
+                                const Target **ThumbTarget,
+@@ -2063,7 +2076,8 @@
+ // check to make sure this Mach-O file is one of those architectures or all
+ // architectures were specified.  If not then an error is generated and this
+ // routine returns false.  Else it returns true.
+-static bool checkMachOAndArchFlags(ObjectFile *O, StringRef Filename) {
++static bool checkMachOAndArchFlags(ObjectFile *O, StringRef Filename,
++                                   bool InArchive = false) {
+   auto *MachO = dyn_cast<MachOObjectFile>(O);
+ 
+   if (!MachO || ArchAll || ArchFlags.empty())
+@@ -2084,6 +2098,15 @@
+   }
+   const std::string ArchFlagName(ArchFlag);
+   if (!llvm::is_contained(ArchFlags, ArchFlagName)) {
++    if (OtoolArchFlags) {
++      const std::string Message =
++          "does not contain architecture: " + llvm::join(ArchFlags, " ");
++      if (InArchive)
++        reportError(Filename, Message);
++      // cctools' otool prints nothing for a thin file and exits 0; say why.
++      reportWarning(Message, Filename);
++      return false;
++    }
+     WithColor::error(errs(), "llvm-objdump")
+         << Filename << ": no architecture specified.\n";
+     return false;
+@@ -2559,7 +2582,7 @@
+         continue;
+       }
+       if (MachOObjectFile *O = dyn_cast<MachOObjectFile>(&*ChildOrErr.get())) {
+-        if (!checkMachOAndArchFlags(O, Filename))
++        if (!checkMachOAndArchFlags(O, Filename, /*InArchive=*/true))
+           return;
+         ProcessMachO(Filename, O, O->getFileName());
+       }
+@@ -2657,6 +2680,9 @@
+         }
+       }
+       if (!ArchFound) {
++        if (OtoolArchFlags)
++          reportError(Filename,
++                      "does not contain architecture: " + ArchFlags[i]);
+         WithColor::error(errs(), "llvm-objdump")
+             << "file: " + Filename + " does not contain "
+             << "architecture: " + ArchFlags[i] + "\n";
+--- a/llvm/tools/llvm-objdump/MachODump.h
++++ b/llvm/tools/llvm-objdump/MachODump.h
+@@ -33,6 +33,7 @@
+ namespace objdump {
+ 
+ void parseMachOOptions(const llvm::opt::InputArgList &InputArgs);
++void setOtoolArchFlags(std::vector<std::string> Flags);
+ 
+ enum class FunctionStartsMode { Addrs, Names, Both, None };
+ 
+--- a/llvm/tools/llvm-objdump/llvm-objdump.cpp
++++ b/llvm/tools/llvm-objdump/llvm-objdump.cpp
+@@ -3641,7 +3641,7 @@
+   FullLeadingAddr = true;
+   PrintImmHex = true;
+ 
+-  ArchName = InputArgs.getLastArgValue(OTOOL_arch).str();
++  setOtoolArchFlags(InputArgs.getAllArgValues(OTOOL_arch));
+   LinkOptHints = InputArgs.hasArg(OTOOL_C);
+   if (InputArgs.hasArg(OTOOL_d))
+     FilterSections.push_back("__DATA,__data");

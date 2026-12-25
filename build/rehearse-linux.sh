@@ -20,6 +20,7 @@ sh "$HERE/../tests/reexport-referenced-test.sh"
 sh "$HERE/../tests/arm64-link-test.sh"
 sh "$HERE/../tests/asm-sdk-version-test.sh"
 sh "$HERE/../tests/filecheck-test.sh"
+sh "$HERE/../tests/otool-arch-test.sh"
 TEST_PHASE=build; TEST_OUT="$WORK/witnesses"; LIBCXX_LIB=$2
 export TEST_PHASE TEST_OUT LIBCXX_LIB
 for test in catch-align weak-bind-order cxxabi-interop unused-cxxabi profile-runtime; do
