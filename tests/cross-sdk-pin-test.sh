@@ -45,9 +45,9 @@ done
 for line in \
   'for a in libclang_rt.osx.a libclang_rt.profile_osx.a; do' \
   '  "$LIPO" -create "$x86" "$arm" -output "$RT64/$a"' \
-  '"$LIPO" -create "$RECAULK_A" "$RT64/librecaulk-arm64.a" -output "$STAGE/lib/librecaulk.a"' \
+  '"$LIPO" -create "$RECAULK_A" "$RECAULK_LIB/librecaulk-arm64.a" -output "$STAGE/lib/librecaulk.a"' \
   '"$LIPO" -create "$RECAULK_LIB/librecaulk-libsystem.a" "$RT64/librecaulk-libsystem-arm64.a" -output "$STAGE/lib/librecaulk-libsystem.a"' \
-  '"$LIPO" -create "$RECAULK_LIB/librecaulk-rest.a" "$RT64/librecaulk-rest-arm64.a" -output "$STAGE/lib/librecaulk-rest.a"'
+  '"$LIPO" -create "$RECAULK_LIB/librecaulk-rest.a" "$RECAULK_LIB/librecaulk-arm64.a" -output "$STAGE/lib/librecaulk-rest.a"'
 do
   grep -qxF -- "$line" "$B" || { echo "FAIL: build/build-cross.sh lost an arm64 slice: $line"; exit 1; }
 done

@@ -23,6 +23,7 @@ pkgbuild --root "$T/base" --identifier dev.mavergreen.base --version 1 "$T/base.
 mkdir -p "$T/rc/$L" "$T/rc/usr/local/mavergreen/recaulk/include/recaulk"
 ar rcs "$T/rc/$L/librecaulk.a" "$T/probe.o"
 ar rcs "$T/rc/$L/librecaulk-cxxabi-exports.a" "$T/probe.o"
+ar rcs "$T/rc/$L/librecaulk-arm64.a" "$T/probe.o"
 ar rcs "$T/rc/$L/librecaulk-libsystem.a" "$T/probe.o"
 ar rcs "$T/rc/$L/librecaulk-rest.a" "$T/probe.o"
 mkdir -p "$T/rc/usr/local/mavergreen/recaulk/share/recaulk"
@@ -49,6 +50,8 @@ cmp "$lib" "$T/rc/$L/librecaulk.a" || fail "printed lib is not the recaulk compo
 [ -f "$T/work/recaulk/include/recaulk/time.h" ] || fail "headers not extracted"
 cmp "$T/work/recaulk/lib/librecaulk-cxxabi-exports.a" "$T/rc/$L/librecaulk-cxxabi-exports.a" \
   || fail "librecaulk-cxxabi-exports.a, libcxx22's catch vtables, not extracted"
+cmp "$T/work/recaulk/lib/librecaulk-arm64.a" "$T/rc/$L/librecaulk-arm64.a" \
+  || fail "librecaulk-arm64.a, the arm64 back-fills, not extracted"
 for a in librecaulk-libsystem.a librecaulk-rest.a; do
   cmp "$T/work/recaulk/lib/$a" "$T/rc/$L/$a" || fail "$a, half of Recaulk's libSystem pair, not extracted"
 done
@@ -101,16 +104,23 @@ pkgbuild --root "$T/noexp" --identifier dev.mavergreen.recaulk --version 1 "$T/n
 productbuild --package "$T/base.pkg" --package "$T/noexp.pkg" "$T/noexp-prod.pkg" >/dev/null 2>&1
 variant "$T/noexp-prod.pkg" 'lib/librecaulk-cxxabi-exports.a in the'
 
+# Right component, but no arm64 back-fills (Recaulk before 20261225.1).
+mkdir -p "$T/noarm/$L" "$T/noarm/usr/local/mavergreen/recaulk/include/recaulk"
+cp "$T/rc/$L/librecaulk.a" "$T/rc/$L/librecaulk-cxxabi-exports.a" "$T/noarm/$L/"
+pkgbuild --root "$T/noarm" --identifier dev.mavergreen.recaulk --version 1 "$T/noarm.pkg" >/dev/null 2>&1
+productbuild --package "$T/base.pkg" --package "$T/noarm.pkg" "$T/noarm-prod.pkg" >/dev/null 2>&1
+variant "$T/noarm-prod.pkg" 'lib/librecaulk-arm64.a in the'
+
 # Right component, but no libSystem pair (Recaulk before it split librecaulk.a).
 mkdir -p "$T/nopair/$L" "$T/nopair/usr/local/mavergreen/recaulk/include/recaulk"
-cp "$T/rc/$L/librecaulk.a" "$T/rc/$L/librecaulk-cxxabi-exports.a" "$T/nopair/$L/"
+cp "$T/rc/$L/librecaulk.a" "$T/rc/$L/librecaulk-cxxabi-exports.a" "$T/rc/$L/librecaulk-arm64.a" "$T/nopair/$L/"
 pkgbuild --root "$T/nopair" --identifier dev.mavergreen.recaulk --version 1 "$T/nopair.pkg" >/dev/null 2>&1
 productbuild --package "$T/base.pkg" --package "$T/nopair.pkg" "$T/nopair-prod.pkg" >/dev/null 2>&1
 variant "$T/nopair-prod.pkg" 'lib/librecaulk-libsystem.a in the'
 
 # Library without an x86_64 slice (i386: this 10.9 cc cannot target arm64).
 if "$CC_" -arch i386 -c "$T/probe.c" -o "$T/probe32.o" >/dev/null 2>&1; then
-  mkdir -p "$T/i386/$L"; ar rcs "$T/i386/$L/librecaulk.a" "$T/probe32.o"; cp "$T/rc/$L/librecaulk-cxxabi-exports.a" "$T/rc/$L/librecaulk-libsystem.a" "$T/rc/$L/librecaulk-rest.a" "$T/i386/$L/"
+  mkdir -p "$T/i386/$L"; ar rcs "$T/i386/$L/librecaulk.a" "$T/probe32.o"; cp "$T/rc/$L/librecaulk-cxxabi-exports.a" "$T/rc/$L/librecaulk-arm64.a" "$T/rc/$L/librecaulk-libsystem.a" "$T/rc/$L/librecaulk-rest.a" "$T/i386/$L/"
   mkdir -p "$T/i386/usr/local/mavergreen/recaulk"; cp -R "$T/rc/usr/local/mavergreen/recaulk/share" "$T/i386/usr/local/mavergreen/recaulk/"
   mkdir -p "$T/i386/usr/local/mavergreen/recaulk/include/recaulk"
   pkgbuild --root "$T/i386" --identifier dev.mavergreen.recaulk --version 1 "$T/i386.pkg" >/dev/null 2>&1

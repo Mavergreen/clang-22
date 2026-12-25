@@ -105,8 +105,8 @@ mav_defined_externals() {  # $1 archive, $2 arch (default x86_64)
 # external (weak ones included), LC_ALL=C sort -u. A `private external` symbol is hidden, and asking
 # the linker to export a hidden symbol is an error, so those are left out. Fails if nm does, rather
 # than printing a short list a link would then quietly honour. -arch x86_64 because nm reads only the
-# host's slice of a fat archive, and librecaulk.a's arm64 slice is a stub (build-cross.sh step 5): on an
-# arm64 host the list would silently be the stub's.
+# host's slice of a fat archive, and librecaulk.a's arm64 slice holds other names (build-cross.sh step 5): on
+# an arm64 host the list would silently be those.
 mav_export_list() {  # $1 archive, $2 arch (default x86_64)
   _mel_arch=${2:-x86_64}
   _mel="$("${NM:-nm}" -gUm -arch "$_mel_arch" "$1")" || { echo "mav_export_list: ${NM:-nm} -gUm -arch $_mel_arch failed on $1" >&2; return 1; }

@@ -264,19 +264,13 @@ fi
 
 echo "==> 5. assemble: Recaulk + clang.cfg (default target = x86_64 Mavericks)"
 install -d "$STAGE/lib" "$STAGE/include" "$STAGE/libexec" "$STAGE/SDKs"
-# librecaulk.a gains an arm64 stub slice, so the cfgs' tail argument holds for an arm64 link (step 4b).
-# arm64 targets 11.0, which has everything Recaulk back-fills, so the slice defines one hidden symbol
-# nothing references and no arm64 link loads a member. -Xarch_x86_64 cannot scope the cfg line instead:
-# clang drops it from a cfg tail, and on a command line it moves the archive ahead of the program's inputs.
-printf '%s\n' '__attribute__((visibility("hidden"))) const char mavergreen_recaulk_arm64_stub = 0;' \
-  > "$RT64/recaulk-arm64-stub.c"
-set --
-if [ -n "$BOOTSTRAP" ]; then set -- --no-default-config --target=arm64-apple-macos11; fi
-"$BUILD_CC" "${1+"$@"}" -arch arm64 -mmacosx-version-min="$HOST_MACOS_MIN" -isysroot "$HOST_SDK" \
-  -c "$RT64/recaulk-arm64-stub.c" -o "$RT64/recaulk-arm64-stub.o"
-rm -f "$RT64/librecaulk-arm64.a"
-"$BUILD_TOOLS/llvm-ar" rcs "$RT64/librecaulk-arm64.a" "$RT64/recaulk-arm64-stub.o"
-"$LIPO" -create "$RECAULK_A" "$RT64/librecaulk-arm64.a" -output "$STAGE/lib/librecaulk.a"
+# librecaulk.a's arm64 slice is Recaulk's librecaulk-arm64.a, so the cfgs' tail argument holds for an arm64
+# link (step 4b). It back-fills the one name arm64 programs built with these headers need and macOS 11 to 14
+# lack, __cxa_init_primary_exception (std::make_exception_ptr); a link that needs no such name loads no member
+# (tests/arm64-link-test.sh). -Xarch_x86_64 cannot scope the cfg line instead: clang drops it from a cfg tail,
+# and on a command line it moves the archive ahead of the program's inputs.
+RECAULK_LIB="$(dirname "$RECAULK_A")"
+"$LIPO" -create "$RECAULK_A" "$RECAULK_LIB/librecaulk-arm64.a" -output "$STAGE/lib/librecaulk.a"
 # librecaulk-libsystem.a and librecaulk-rest.a: Recaulk's own split of librecaulk.a (its README, "The libSystem
 # pair"). librecaulk-libsystem.a holds the members that define a name 10.9's libSystem exports
 # (pthread_get_stacksize_np, sysconf, close, posix_spawn and the rest), librecaulk-rest.a every other member, and
@@ -287,21 +281,21 @@ rm -f "$RT64/librecaulk-arm64.a"
 # program's inputs (tests/recaulk-libsystem-order-test.sh) and librecaulk-rest.a at the tail, so a program's own
 # definitions of the C++ ABI names still win (tests/own-cxxabi-link-test.sh). Recaulk decides the split, so the
 # toolchain copies it; refused without pthread_get_stacksize_np, the reason it exists.
-RECAULK_LIB="$(dirname "$RECAULK_A")"
 RECAULK_OVERRIDES="$(dirname "$RECAULK_LIB")/share/recaulk/libsystem-overrides.txt"
 grep -qx '_pthread_get_stacksize_np' "$RECAULK_OVERRIDES" \
   || { echo "FATAL: Recaulk's libsystem-overrides.txt does not name pthread_get_stacksize_np" >&2; exit 1; }
-# Each archive's arm64 slice is its own stub, defining its own hidden name, so the two never collide.
-for part in libsystem rest; do
-  printf '%s\n' "__attribute__((visibility(\"hidden\"))) const char mavergreen_recaulk_${part}_arm64_stub = 0;" \
-    > "$RT64/recaulk-$part-arm64-stub.c"
-  "$BUILD_CC" "${1+"$@"}" -arch arm64 -mmacosx-version-min="$HOST_MACOS_MIN" -isysroot "$HOST_SDK" \
-    -c "$RT64/recaulk-$part-arm64-stub.c" -o "$RT64/recaulk-$part-arm64-stub.o"
-  rm -f "$RT64/librecaulk-$part-arm64.a"
-  "$BUILD_TOOLS/llvm-ar" rcs "$RT64/librecaulk-$part-arm64.a" "$RT64/recaulk-$part-arm64-stub.o"
-done
+# macOS 11's libSystem needs no override, so librecaulk-libsystem.a's arm64 slice is a stub: one hidden symbol
+# nothing references. librecaulk-rest.a's is librecaulk.a's, the back-fills whole.
+printf '%s\n' '__attribute__((visibility("hidden"))) const char mavergreen_recaulk_libsystem_arm64_stub = 0;' \
+  > "$RT64/recaulk-libsystem-arm64-stub.c"
+set --
+if [ -n "$BOOTSTRAP" ]; then set -- --no-default-config --target=arm64-apple-macos11; fi
+"$BUILD_CC" "${1+"$@"}" -arch arm64 -mmacosx-version-min="$HOST_MACOS_MIN" -isysroot "$HOST_SDK" \
+  -c "$RT64/recaulk-libsystem-arm64-stub.c" -o "$RT64/recaulk-libsystem-arm64-stub.o"
+rm -f "$RT64/librecaulk-libsystem-arm64.a"
+"$BUILD_TOOLS/llvm-ar" rcs "$RT64/librecaulk-libsystem-arm64.a" "$RT64/recaulk-libsystem-arm64-stub.o"
 "$LIPO" -create "$RECAULK_LIB/librecaulk-libsystem.a" "$RT64/librecaulk-libsystem-arm64.a" -output "$STAGE/lib/librecaulk-libsystem.a"
-"$LIPO" -create "$RECAULK_LIB/librecaulk-rest.a" "$RT64/librecaulk-rest-arm64.a" -output "$STAGE/lib/librecaulk-rest.a"
+"$LIPO" -create "$RECAULK_LIB/librecaulk-rest.a" "$RECAULK_LIB/librecaulk-arm64.a" -output "$STAGE/lib/librecaulk-rest.a"
 # The names librecaulk-libsystem.a's members override, one per line, for shipyard's conformance check: a product
 # binary that imports one of them from libSystem was linked without Recaulk's copy.
 install -d "$STAGE/share/recaulk"
