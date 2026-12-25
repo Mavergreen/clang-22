@@ -3,25 +3,32 @@ option into ArchName, which only the non-Mach-O paths use, and never into MachOD
 which picks the slice, so `llvm-otool -arch arm64` on a fat file printed the host's slice and exited 0.
 Checks written against it passed without reading the slice they named (make's smoke test, 2026-12-25).
 
-It ends as cctools' otool does, measured on 10.9 (Xcode 6.2's): a slice a fat file or an archive lacks is
-an error, exit 1; `-arch all` and a repeated -arch print each slice under its arch; an unknown arch is
-exit 1; a thin file of another arch prints nothing and exits 0, to which this adds a warning. With no
--arch, and in llvm-objdump, nothing changes.
+It picks slices and exits as cctools' otool does, measured on 10.9 (Xcode 6.2's):
+- an exact match, else for a plain family name (x86_64, arm64) another subtype of that CPU (x86_64h,
+  arm64e); a named subtype matches only itself;
+- a slice that a fat file lacks is an error, the other slices and files still print, and the exit is 1;
+- `-arch all` and a repeated -arch label each slice;
+- an unknown arch prints nothing and exits 1;
+- a thin file of another arch prints nothing and exits 0.
+It differs on purpose in four ways: that thin file also gets a warning on stderr; an archive that has the
+arch prints, where cctools' refuses thin archives; arm64e is a known name; and names LLVM lacks (any,
+i486, arm64v8) are unknown. With no -arch, and in llvm-objdump, nothing changes.
 
 Drop it when the LLVM we pin honours -arch: tests/otool-arch-test.sh passes without it.
 
 --- a/llvm/tools/llvm-objdump/MachODump.cpp
 +++ b/llvm/tools/llvm-objdump/MachODump.cpp
-@@ -84,6 +84,8 @@
+@@ -84,6 +84,9 @@
  static std::vector<std::string> ArchFlags;
  
  static bool ArchAll = false;
-+// llvm-otool was given -arch: a slice the file lacks ends as cctools' otool does.
++// llvm-otool was given -arch, which then picks slices as cctools' otool does.
 +static bool OtoolArchFlags = false;
++static bool OtoolArchMissing = false;
  static std::string ThumbTripleName;
  
  static StringRef ordinalName(const object::MachOObjectFile *, int);
-@@ -126,6 +128,17 @@
+@@ -126,6 +129,65 @@
    ArchFlags = InputArgs.getAllArgValues(OBJDUMP_arch_EQ);
  }
  
@@ -36,10 +43,58 @@ Drop it when the LLVM we pin honours -arch: tests/otool-arch-test.sh passes with
 +  OtoolArchFlags = !ArchFlags.empty();
 +}
 +
++bool objdump::otoolArchMissing() { return OtoolArchMissing; }
++
++// A slice an input lacks does not stop the other slices and inputs from
++// printing; llvm-otool exits 1 after them.
++static void reportOtoolArchMissing(StringRef Filename, StringRef Flag) {
++  outs().flush();
++  WithColor::error(errs(), "llvm-otool")
++      << "file: " << Filename << " does not contain architecture: " << Flag
++      << "\n";
++  OtoolArchMissing = true;
++}
++
++// How well an image answers an -arch flag: 2 is that arch; 1 is another subtype
++// of the CPU a plain family name asks for (x86_64h for x86_64), which will do
++// when nothing answers it exactly; 0 is no match.
++static unsigned otoolArchMatch(StringRef Flag, uint32_t CPUType,
++                               uint32_t CPUSubType) {
++  const char *McpuDefault = nullptr, *ArchFlag = nullptr;
++  MachOObjectFile::getArchTriple(CPUType, CPUSubType, &McpuDefault, &ArchFlag);
++  if (ArchFlag && Flag == ArchFlag)
++    return 2;
++  uint32_t Family = StringSwitch<uint32_t>(Flag)
++                        .Case("i386", MachO::CPU_TYPE_I386)
++                        .Case("x86_64", MachO::CPU_TYPE_X86_64)
++                        .Case("arm", MachO::CPU_TYPE_ARM)
++                        .Case("arm64", MachO::CPU_TYPE_ARM64)
++                        .Case("ppc", MachO::CPU_TYPE_POWERPC)
++                        .Case("ppc64", MachO::CPU_TYPE_POWERPC64)
++                        .Default(0);
++  return Family && Family == CPUType ? 1 : 0;
++}
++
++static MachOUniversalBinary::object_iterator
++findOtoolSlice(const MachOUniversalBinary *UB, StringRef Flag) {
++  MachOUniversalBinary::object_iterator Best = UB->end_objects();
++  unsigned BestMatch = 0;
++  for (MachOUniversalBinary::object_iterator I = UB->begin_objects(),
++                                             E = UB->end_objects();
++       I != E; ++I) {
++    unsigned Match = otoolArchMatch(Flag, I->getCPUType(), I->getCPUSubType());
++    if (Match > BestMatch) {
++      Best = I;
++      BestMatch = Match;
++    }
++  }
++  return Best;
++}
++
  static const Target *GetTarget(const MachOObjectFile *MachOObj,
                                 const char **McpuDefault,
                                 const Target **ThumbTarget,
-@@ -2063,7 +2076,8 @@
+@@ -2063,12 +2125,28 @@
  // check to make sure this Mach-O file is one of those architectures or all
  // architectures were specified.  If not then an error is generated and this
  // routine returns false.  Else it returns true.
@@ -49,23 +104,37 @@ Drop it when the LLVM we pin honours -arch: tests/otool-arch-test.sh passes with
    auto *MachO = dyn_cast<MachOObjectFile>(O);
  
    if (!MachO || ArchAll || ArchFlags.empty())
-@@ -2084,6 +2098,15 @@
-   }
-   const std::string ArchFlagName(ArchFlag);
-   if (!llvm::is_contained(ArchFlags, ArchFlagName)) {
-+    if (OtoolArchFlags) {
-+      const std::string Message =
-+          "does not contain architecture: " + llvm::join(ArchFlags, " ");
-+      if (InArchive)
-+        reportError(Filename, Message);
-+      // cctools' otool prints nothing for a thin file and exits 0; say why.
-+      reportWarning(Message, Filename);
-+      return false;
-+    }
-     WithColor::error(errs(), "llvm-objdump")
-         << Filename << ": no architecture specified.\n";
-     return false;
-@@ -2559,7 +2582,7 @@
+     return true;
+ 
++  if (OtoolArchFlags) {
++    const MachO::mach_header &Header = MachO->getHeader();
++    for (const std::string &Flag : ArchFlags)
++      if (otoolArchMatch(Flag, Header.cputype, Header.cpusubtype))
++        return true;
++    // For a thin file cctools' otool prints nothing and exits 0; say why.
++    if (InArchive)
++      reportOtoolArchMissing(Filename, llvm::join(ArchFlags, " "));
++    else
++      WithColor::warning(errs(), "llvm-otool")
++          << "file: " << Filename << " does not contain architecture: "
++          << llvm::join(ArchFlags, " ") << "\n";
++    return false;
++  }
++
+   MachO::mach_header H;
+   MachO::mach_header_64 H_64;
+   Triple T;
+@@ -2109,7 +2187,8 @@
+       Bind || SymbolTable || LazyBind || WeakBind || IndirectSymbols ||
+       DataInCode || FunctionStartsType != FunctionStartsMode::None ||
+       LinkOptHints || ChainedFixups || DyldInfo || DylibsUsed || DylibId ||
+-      Rpaths || ObjcMetaData || (!FilterSections.empty())) {
++      Rpaths || ObjcMetaData || (!FilterSections.empty()) ||
++      (OtoolArchFlags && FirstPrivateHeader && !ArchitectureName.empty())) {
+     if (LeadingHeaders) {
+       outs() << Name;
+       if (!ArchiveMemberName.empty())
+@@ -2559,7 +2638,7 @@
          continue;
        }
        if (MachOObjectFile *O = dyn_cast<MachOObjectFile>(&*ChildOrErr.get())) {
@@ -74,23 +143,35 @@ Drop it when the LLVM we pin honours -arch: tests/otool-arch-test.sh passes with
            return;
          ProcessMachO(Filename, O, O->getFileName());
        }
-@@ -2657,6 +2680,9 @@
+@@ -2604,7 +2683,8 @@
+       for (MachOUniversalBinary::object_iterator I = UB->begin_objects(),
+                                                   E = UB->end_objects();
+             I != E; ++I) {
+-        if (ArchFlags[i] == I->getArchFlagName()) {
++        if (OtoolArchFlags ? I == findOtoolSlice(UB, ArchFlags[i])
++                           : ArchFlags[i] == I->getArchFlagName()) {
+           ArchFound = true;
+           Expected<std::unique_ptr<ObjectFile>> ObjOrErr =
+               I->getAsObjectFile();
+@@ -2657,6 +2737,10 @@
          }
        }
        if (!ArchFound) {
-+        if (OtoolArchFlags)
-+          reportError(Filename,
-+                      "does not contain architecture: " + ArchFlags[i]);
++        if (OtoolArchFlags) {
++          reportOtoolArchMissing(Filename, ArchFlags[i]);
++          continue;
++        }
          WithColor::error(errs(), "llvm-objdump")
              << "file: " + Filename + " does not contain "
              << "architecture: " + ArchFlags[i] + "\n";
 --- a/llvm/tools/llvm-objdump/MachODump.h
 +++ b/llvm/tools/llvm-objdump/MachODump.h
-@@ -33,6 +33,7 @@
+@@ -33,6 +33,8 @@
  namespace objdump {
  
  void parseMachOOptions(const llvm::opt::InputArgList &InputArgs);
 +void setOtoolArchFlags(std::vector<std::string> Flags);
++bool otoolArchMissing();
  
  enum class FunctionStartsMode { Addrs, Names, Both, None };
  
@@ -105,3 +186,10 @@ Drop it when the LLVM we pin honours -arch: tests/otool-arch-test.sh passes with
    LinkOptHints = InputArgs.hasArg(OTOOL_C);
    if (InputArgs.hasArg(OTOOL_d))
      FilterSections.push_back("__DATA,__data");
+@@ -3960,5 +3960,5 @@
+ 
+   warnOnNoMatchForSections();
+ 
+-  return EXIT_SUCCESS;
++  return otoolArchMissing() ? EXIT_FAILURE : EXIT_SUCCESS;
+ }
