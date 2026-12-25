@@ -1,0 +1,1 @@
+A program linked against libcxx22's libc++.1.dylib with the default configuration no longer carries a second, private copy of libc++, which crashed iostream on OS X 10.9.

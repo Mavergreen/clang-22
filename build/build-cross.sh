@@ -488,12 +488,8 @@ printf '%s\n' \
 # a dlopened plugin otherwise initializes a stream with its own locale singleton,
 # then a coalesced destructor in the executable tries to free that static singleton.
 # The system libc++abi remains shared; tests/cxxabi-interop-test.sh covers both.
-printf '%s\n' '#!/bin/sh' \
-  'DIR="$(cd "$(dirname "$0")" && pwd)"' \
-  'RT="$DIR/../'"$RTREL"'"' \
-  'exec "$DIR/ld64.lld" "$@" -load_hidden "$RT/libc++.a" "$RT/cxxabi-autolink.o"' \
-  > "$STAGE/bin/portable-ld"
-chmod +x "$STAGE/bin/portable-ld"
+# A link that names libcxx22's libc++.1.dylib gets no private copy beside it (QUEUE 379; the script says how).
+sh "$REPO_ROOT/build/write-portable-ld.sh" "$RTREL" "$STAGE/bin/portable-ld"
 printf '\t.linker_option "-lc++abi"\n' \
   | "$BUILD_CC" -target "$TARGET_TRIPLE" -c -x assembler - -o "$RTDIR/cxxabi-autolink.o"
 # platform: clang's Darwin driver and Go's darwin external link ask for strip and lipo by bare name
