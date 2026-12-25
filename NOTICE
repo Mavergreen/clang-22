@@ -24,8 +24,14 @@ headers), which back-fills newer-than-10.9 libc/libSystem APIs so a 10.9-targete
 binary links. It is consumed as a prebuilt artifact from Mavergreen/recaulk
 (https://github.com/Mavergreen/recaulk); its own back-fills are ISC. The
 macports-legacy-support code it builds in
-(https://github.com/macports/macports-legacy-support) keeps its own license,
-BSD-3-Clause. The pin lives in components/recaulk/version; see INGREDIENTS.md.
+(https://github.com/macports/macports-legacy-support) is licensed file by file.
+The members Recaulk builds in are mostly ISC; memstream.c is MIT; fmemopen.c is
+BSD-2-Clause; and the members with code from Apple (atcalls, fdopendir, statxx,
+utimensat) are under the Apple Public Source License 2.0, which Recaulk's
+share/recaulk/notices.tsv lists with where to get their source. Work by the
+MacPorts community with no license of its own in the file is MIT, per that
+project's LICENSE. The pin lives in components/recaulk/version; see
+INGREDIENTS.md.
 
 The Apple MacOSX10.9 SDK is NOT redistributed here. It is fetched at build
 time (and, for an installed toolchain, at first use) by mavericks-shipyard's
