@@ -7,12 +7,14 @@ It picks slices and exits as cctools' otool does, measured on 10.9 (Xcode 6.2's)
 - an exact match, else for a plain family name (x86_64, arm64) another subtype of that CPU (x86_64h,
   arm64e); a named subtype matches only itself;
 - a slice that a fat file lacks is an error, the other slices and files still print, and the exit is 1;
-- `-arch all` and a repeated -arch label each slice;
+- `-arch all` and a repeated -arch label each slice, but not one of a subtype LLVM cannot name;
 - an unknown arch prints nothing and exits 1;
 - a thin file of another arch prints nothing and exits 0.
-It differs on purpose in four ways: that thin file also gets a warning on stderr; an archive that has the
-arch prints, where cctools' refuses thin archives; arm64e is a known name; and names LLVM lacks (any,
-i486, arm64v8) are unknown. With no -arch, and in llvm-objdump, nothing changes.
+It differs in these ways: that thin file also gets a warning on stderr; a thin archive prints its members of
+that arch, and fails only if it has none, where cctools' refuses thin archives; arm64e is a known name;
+names LLVM lacks (any, i486, arm64v8) are unknown; a thin file prints if any -arch matches it; and an
+unreadable file still ends the run, as it does with no -arch. With no -arch, and in llvm-objdump, nothing
+changes.
 
 Drop it when the LLVM we pin honours -arch: tests/otool-arch-test.sh passes without it.
 
@@ -94,7 +96,7 @@ Drop it when the LLVM we pin honours -arch: tests/otool-arch-test.sh passes with
  static const Target *GetTarget(const MachOObjectFile *MachOObj,
                                 const char **McpuDefault,
                                 const Target **ThumbTarget,
-@@ -2063,12 +2125,28 @@
+@@ -2063,12 +2125,27 @@
  // check to make sure this Mach-O file is one of those architectures or all
  // architectures were specified.  If not then an error is generated and this
  // routine returns false.  Else it returns true.
@@ -112,9 +114,8 @@ Drop it when the LLVM we pin honours -arch: tests/otool-arch-test.sh passes with
 +      if (otoolArchMatch(Flag, Header.cputype, Header.cpusubtype))
 +        return true;
 +    // For a thin file cctools' otool prints nothing and exits 0; say why.
-+    if (InArchive)
-+      reportOtoolArchMissing(Filename, llvm::join(ArchFlags, " "));
-+    else
++    // For an archive the caller reports it, once no member has matched.
++    if (!InArchive)
 +      WithColor::warning(errs(), "llvm-otool")
 +          << "file: " << Filename << " does not contain architecture: "
 +          << llvm::join(ArchFlags, " ") << "\n";
@@ -124,7 +125,7 @@ Drop it when the LLVM we pin honours -arch: tests/otool-arch-test.sh passes with
    MachO::mach_header H;
    MachO::mach_header_64 H_64;
    Triple T;
-@@ -2109,7 +2187,8 @@
+@@ -2109,7 +2186,8 @@
        Bind || SymbolTable || LazyBind || WeakBind || IndirectSymbols ||
        DataInCode || FunctionStartsType != FunctionStartsMode::None ||
        LinkOptHints || ChainedFixups || DyldInfo || DylibsUsed || DylibId ||
@@ -134,16 +135,36 @@ Drop it when the LLVM we pin honours -arch: tests/otool-arch-test.sh passes with
      if (LeadingHeaders) {
        outs() << Name;
        if (!ArchiveMemberName.empty())
-@@ -2559,7 +2638,7 @@
+@@ -2550,6 +2628,7 @@
+ 
+     Error Err = Error::success();
+     unsigned I = -1;
++    bool ArchFound = false;
+     for (auto &C : A->children(Err)) {
+       ++I;
+       Expected<std::unique_ptr<Binary>> ChildOrErr = C.getAsBinary();
+@@ -2559,13 +2638,19 @@
          continue;
        }
        if (MachOObjectFile *O = dyn_cast<MachOObjectFile>(&*ChildOrErr.get())) {
 -        if (!checkMachOAndArchFlags(O, Filename))
-+        if (!checkMachOAndArchFlags(O, Filename, /*InArchive=*/true))
++        if (!checkMachOAndArchFlags(O, Filename, /*InArchive=*/true)) {
++          if (OtoolArchFlags)
++            continue;
            return;
++        }
++        ArchFound = true;
          ProcessMachO(Filename, O, O->getFileName());
        }
-@@ -2604,7 +2683,8 @@
+     }
+     if (Err)
+       reportError(std::move(Err), Filename);
++    if (OtoolArchFlags && !ArchAll && !ArchFound)
++      reportOtoolArchMissing(Filename, llvm::join(ArchFlags, " "));
+     return;
+   }
+   if (MachOUniversalBinary *UB = dyn_cast<MachOUniversalBinary>(&Bin)) {
+@@ -2604,7 +2689,8 @@
        for (MachOUniversalBinary::object_iterator I = UB->begin_objects(),
                                                    E = UB->end_objects();
              I != E; ++I) {
@@ -153,7 +174,7 @@ Drop it when the LLVM we pin honours -arch: tests/otool-arch-test.sh passes with
            ArchFound = true;
            Expected<std::unique_ptr<ObjectFile>> ObjOrErr =
                I->getAsObjectFile();
-@@ -2657,6 +2737,10 @@
+@@ -2657,6 +2743,10 @@
          }
        }
        if (!ArchFound) {

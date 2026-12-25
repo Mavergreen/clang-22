@@ -89,6 +89,18 @@ expect '0 ' -arch x86_64 -h "$t/arm64v8"
 "$TC/bin/llvm-ar" rc "$t/lib.a" "$t/x86_64.o"
 expect '0 3 ' -arch x86_64 -h "$t/lib.a"
 expect '1 ' -arch arm64 -h "$t/lib.a"
+# Members of another arch are passed over, wherever they stand.
+cp "$t/x86_64.o" "$t/arm64-hdr.o"
+printf '\014\000\000\001\000\000\000\000' | dd of="$t/arm64-hdr.o" bs=1 seek=4 conv=notrunc 2>/dev/null
+"$TC/bin/llvm-ar" rcS "$t/mixed1.a" "$t/arm64-hdr.o" "$t/x86_64.o"
+"$TC/bin/llvm-ar" rcS "$t/mixed2.a" "$t/x86_64.o" "$t/arm64-hdr.o"
+for m in mixed1 mixed2; do
+  expect '0 3 ' -arch x86_64 -h "$t/$m.a"
+  expect '0 0 ' -arch arm64 -h "$t/$m.a"
+  expect '1 ' -arch i386 -h "$t/$m.a"
+done
+echo text > "$t/text"; "$TC/bin/llvm-ar" rc "$t/none.a" "$t/text"
+expect '1 ' -arch x86_64 -h "$t/none.a"
 
 # With no -arch: the host's slice, as before.
 case "$(uname -m)" in arm64|aarch64) host=arm64 ;; *) host=x86_64 ;; esac
