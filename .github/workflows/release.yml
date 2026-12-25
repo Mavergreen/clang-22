@@ -269,8 +269,8 @@ jobs:
           path: ${{ runner.temp }}/libcxx-test.tar.gz
           if-no-files-found: error
 
-      - name: Build the libcxx22 Sparkle updater (x86_64/10.9)
-        run: sh build/build-darwin-updater.sh libcxx libcxx22-updater "$MAVERICKS_BUILD_ROOT/clang-updater-libcxx"
+      - name: Build the libcxx22 Sparkle updater (universal, x86_64/10.9 and arm64/11)
+        run: sh build/build-libcxx-updater.sh "$MAVERICKS_BUILD_ROOT/clang-updater-libcxx"
 
       - name: Package the libcxx22 .pkg + build-info
         run: UPD_APP="$MAVERICKS_BUILD_ROOT/clang-updater-libcxx/libcxx22-updater.app" sh build/package-libcxx-pkg.sh
@@ -864,6 +864,10 @@ jobs:
         with: { name: cross-pkg, path: dist }
       - uses: actions/download-artifact@v8
         with: { name: clang22-libcxx-test, path: inputs }
+      # platform: libcxx22's universal pkg installs here before Rosetta is ensured, and its updater's
+      #           arm64 slice is checked as installed (QUEUE 371)
+      - uses: actions/download-artifact@v8
+        with: { name: variant-libcxx, path: dist }
       - name: Install and execute the cross toolchain on Apple Silicon
         env:
           BUILD_VERSION: ${{ needs.build-cross.outputs.version }}

@@ -15,7 +15,10 @@ L="$LIBCXX_STAGE/lib"
 CROSS_STAGE="$WORK/stage$CROSS_PREFIX"
 RECAULK_A="${RECAULK_A:-$CROSS_STAGE/lib/librecaulk.a}"
 [ -f "$RECAULK_A" ] || { echo "FAIL: $RECAULK_A missing"; exit 1; }
-NM="${NM:-nm}"; OTOOL="${OTOOL:-otool}"
+NM="${NM:-nm}"; OTOOL="${OTOOL:-otool}"; LIPO="${LIPO:-lipo}"
+# llvm-otool 22 ignores -arch and reads the host slice of a fat file (measured on 10.9:
+# llvm-otool -arch i386 -l /usr/lib/libobjc.A.dylib prints the x86_64 slice), so each slice is thinned
+# out with LIPO and otool reads the thin copy. llvm-nm honours -arch.
 fail() { echo "FAIL: $*"; exit 1; }
 T="$(mktemp -d "${TMPDIR:-/tmp}/libcxx-shape.XXXXXX")"; trap 'rm -rf "$T"' EXIT
 
@@ -67,13 +70,15 @@ for arch in x86_64 arm64; do
 
   for lib in libc++abi.1 libc++.1; do
     d="$L/$lib.dylib"; want_id="$LIBCXX_PREFIX/lib/$lib.dylib"
+    t="$A/$lib-$arch.dylib"
+    "$LIPO" -thin "$arch" "$d" -output "$t" || fail "$LIPO -thin $arch $d"
     # libc++ is found by rpath (build-libcxx.sh); libc++abi keeps its absolute name, so it stays single.
     [ "$lib" != libc++.1 ] || want_id=@rpath/libc++.1.dylib
-    "$OTOOL" -arch "$arch" -D "$d" > "$A/id" || fail "$OTOOL -arch $arch -D $d"
+    "$OTOOL" -D "$t" > "$A/id" || fail "$OTOOL -D $t"
     id="$(tail -n +2 "$A/id")"
     [ "$id" = "$want_id" ] || fail "$arch $lib install name '$id', want '$want_id'"
 
-    "$OTOOL" -arch "$arch" -L "$d" > "$A/L" || fail "$OTOOL -arch $arch -L $d"
+    "$OTOOL" -L "$t" > "$A/L" || fail "$OTOOL -L $t"
     deps="$(tail -n +2 "$A/L" | sed 's/^[[:space:]]*//' | grep -v -F "$want_id " || true)"
     case "$lib" in
       # libc++abi.1 by @loader_path, so lld finds it beside libc++ wherever libcxx22 sits.
@@ -99,9 +104,9 @@ $own"
 
     # Extension-safe, as Apple's libc++ is, so an app extension or an extension-safe library (libswiftCore
     # links -application_extension) may link it on a macOS that has extensions, without a warning.
-    "$OTOOL" -arch "$arch" -hv "$d" > "$A/hv" || fail "$OTOOL -arch $arch -hv $d"
+    "$OTOOL" -hv "$t" > "$A/hv" || fail "$OTOOL -hv $t"
     grep -q 'APP_EXTENSION_SAFE' "$A/hv" || fail "$arch $lib is not marked MH_APP_EXTENSION_SAFE"
-    "$OTOOL" -arch "$arch" -l "$d" > "$A/lc" || fail "$OTOOL -arch $arch -l $d"
+    "$OTOOL" -l "$t" > "$A/lc" || fail "$OTOOL -l $t"
     # The two greps below pass on empty input, so first prove otool printed the load commands.
     grep -q 'LC_ID_DYLIB' "$A/lc" || fail "$OTOOL -l $d printed no LC_ID_DYLIB for $arch, so no load commands were read"
     if grep -q LC_RPATH "$A/lc"; then fail "$arch $lib has an LC_RPATH"; fi

@@ -367,7 +367,10 @@ while read -r s_arch s_ft s_minos s_sdk; do
 done <<SLICES
 $slices
 SLICES
-recaulk_refs="$("${NM:-nm}" -u -arch arm64 "$LIBCXX_ARM64/libc++.a" 2>/dev/null | grep -E '^_+recaulk_' | LC_ALL=C sort -u || true)"
+"${NM:-nm}" -u -arch arm64 "$LIBCXX_ARM64/libc++.a" > "$ABI_CHECK/libcxx-arm64.undef" 2>/dev/null \
+  || { echo "FATAL: ${NM:-nm} -u -arch arm64 failed on $LIBCXX_ARM64/libc++.a" >&2; exit 1; }
+[ -s "$ABI_CHECK/libcxx-arm64.undef" ] || { echo "FATAL: the arm64 libc++.a references nothing, so the Recaulk check would pass vacuously" >&2; exit 1; }
+recaulk_refs="$(grep -E '^_+recaulk_' "$ABI_CHECK/libcxx-arm64.undef" | LC_ALL=C sort -u || true)"
 [ -z "$recaulk_refs" ] || { echo "FATAL: the arm64 libc++.a references Recaulk, so an x86_64 cfg reached its build:" >&2; printf '%s\n' "$recaulk_refs" >&2; exit 1; }
 mav_defined_externals "$LIBCXX_ARM64/libc++.a" arm64 > "$ABI_CHECK/libcxx-arm64.defs" || exit 1
 mav_defined_externals "$STAGE/lib/clang/$CLANG_LINE/lib/darwin/libclang_rt.osx.a" arm64 > "$ABI_CHECK/builtins-arm64.defs" || exit 1

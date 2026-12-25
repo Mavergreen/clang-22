@@ -23,6 +23,25 @@ for binary in clang ld64.lld llvm-nm; do
   codesign --verify --verbose=2 "$TC/bin/$binary"
 done
 
+# libcxx22's pkg is universal (QUEUE 371): it installs with no Rosetta, so before it is ensured below,
+# and its updater carries an arm64 slice at 11.0 that runs natively.
+lid=dev.mavergreen.clang.libcxx22
+sudo -n installer -pkg "dist/libcxx22-$version.pkg" -target /
+[ "$(pkgutil --pkg-info "$lid" | sed -n 's/^version: //p')" = "$version" ]
+lupd='/Library/Application Support/Mavergreen/libcxx22-updater.app/Contents/MacOS/libcxx22-updater'
+"$LIPO" -verify_arch x86_64 arm64 "$lupd"
+# llvm-otool ignores -arch (tests/libcxx-shape-test.sh), so read a thinned copy of the arm64 slice.
+larm="$(mktemp "${TMPDIR:-/tmp}/libcxx22-updater-arm64.XXXXXX")"
+"$LIPO" -thin arm64 "$lupd" -output "$larm"
+larm_lc="$("$OTOOL" -l "$larm")"; printf "%s\n" "$larm_lc" | grep -A4 LC_BUILD_VERSION | grep -q "minos 11\\.0$"
+codesign --verify --verbose=2 --architecture arm64 "/Library/Application Support/Mavergreen/libcxx22-updater.app"
+"$OTOOL" -L "$larm" | sed '1d' | tee installed-libcxx-updater.deps
+rm -f "$larm"
+if grep -qiF '/usr/local/mavergreen/' installed-libcxx-updater.deps; then exit 1; fi
+for l in libc++.1.dylib libc++abi.1.dylib; do
+  "$LIPO" -verify_arch x86_64 arm64 "/usr/local/mavergreen/libcxx22/lib/$l"
+done
+
 # Retain the cross compiler's x86_64 runtime checks. Failure to execute under
 # Rosetta also fails this job, as it did for the cross build's coverage test.
 if ! arch -x86_64 /usr/bin/true; then
@@ -37,7 +56,7 @@ for test in tbd-arch asm-sdk-version filecheck weak-bind-order reexport-referenc
 done
 REQUIRE_DARWIN_EXECUTION=1 sh tests/arm64-link-test.sh
 # libcxx22's arm64 slice (QUEUE 371) runs natively here: the only arm64 runtime proof before publish.
-LIBCXX_ARCH=arm64 sh tests/libcxx-runtime-test.sh
+LIBCXX_ARCH=arm64 LIBCXX_LIB=/usr/local/mavergreen/libcxx22/lib sh tests/libcxx-runtime-test.sh
 
 updater='/Library/Application Support/Mavergreen/clang22-cross-updater.app/Contents/MacOS/clang22-cross-updater'
 # Check the linker's Mach-O signature outside the bundle resource-seal context.

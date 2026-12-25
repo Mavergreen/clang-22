@@ -40,7 +40,7 @@ set -- --stage "$PKGROOT" --product "libcxx${CLANG_LINE}" --name "libc++ ${CLANG
 if [ -n "$UPD_APP" ] && [ -d "$UPD_APP" ]; then
   set -- "$@" --updater-app "$UPD_APP"
 else
-  echo ">> WARNING: no updater at '$UPD_APP'; packaging the runtime alone (build it: shipyard-cmake --build \"\$MAVERICKS_BUILD_ROOT/clang-updater-libcxx\" --target libcxx${CLANG_LINE}-updater)" >&2
+  echo ">> WARNING: no updater at '$UPD_APP'; packaging the runtime alone (build it: sh build/build-libcxx-updater.sh \"\$MAVERICKS_BUILD_ROOT/clang-updater-libcxx\")" >&2
   rm -rf "$PKGROOT$UPD_DIR" "$PKGROOT/Library/LaunchAgents/$UPD_LABEL.plist"
 fi
 sh "$SHIPYARD_SCRIPTS/stage_product.sh" "$@"
@@ -57,7 +57,7 @@ sh "$SHIPYARD_SCRIPTS/build_component_pkg.sh" \
 sh "$SHIPYARD_SCRIPTS/set_install_floor.sh" \
   --identifier "$LIBCXX_IDENTIFIER" \
   --title "libc++ ${CLANG_LINE} for Mavericks — the LLVM ${LLVM_VERSION} C++ runtime for OS X 10.9" \
-  --component "$comp" --out "$OUTDIR/$NAME" --host-arch x86_64 --require-scripts
+  --component "$comp" --out "$OUTDIR/$NAME" --host-arch x86_64,arm64 --require-scripts
 rm -f "$comp" "$OUTDIR/libcxx${CLANG_LINE}-component-components.plist"
 mv "$OUTDIR/$NAME" "$DIST/$NAME"
 echo "built $DIST/$NAME"

@@ -128,8 +128,10 @@ vtables: macOS 11's libc++abi catches by LLVM 22's rules. `build/build-cross.sh`
 `libc++.a` to arm64 alone, no Recaulk reference, no compiler-rt builtin and exactly those needs, and
 `tests/libcxx-shape-test.sh` checks each slice. A fat `libc++.1.dylib` loads on 10.9's dyld
 (`tests/libcxx-runtime-test.sh` passed against one, 2026-12-25). UNVERIFIED: the arm64 slice on macOS
-11.0 itself, where no box runs; it runs on macOS 27 (magnetic-babysitter) and on the release's
-on-apple-silicon job. The standalone archive is `libcxx22-VERSION-macos-universal.tar.gz`; a consumer
+11.0 itself, where no box runs; the release's on-apple-silicon job runs it natively
+(`LIBCXX_ARCH=arm64`) before anything publishes. The pkg is universal too (`--host-arch x86_64,arm64`,
+its updater built for both by shipyard's `build_updater.sh`), so Apple Silicon installs and updates
+it with no Rosetta; on-apple-silicon installs it before Rosetta is ensured. The standalone archive is `libcxx22-VERSION-macos-universal.tar.gz`; a consumer
 bundling it in an x86_64 archive fetches it with `fetch_product_tar.sh --platform macos-universal
 --thin x86_64`.
 

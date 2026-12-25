@@ -30,7 +30,7 @@ NM="${NM:-nm}"; OTOOL="${OTOOL:-otool}"
 [ -f "$LIBCXX_LIB/libc++.1.dylib" ] && [ -f "$LIBCXX_LIB/libc++abi.1.dylib" ] \
   || { echo "libcxx22 not staged at $LIBCXX_LIB -- skipping"; exit 77; }
 
-RECAULK_INC="-isystem $TC/include/recaulk"
+RECAULK_INC="$TC/include/recaulk"
 case "${LIBCXX_ARCH:-x86_64}" in
   x86_64) SDK="$(sh "$SHIPYARD_SCRIPTS/fetch_sdk.sh")" ;;
   arm64)
@@ -47,7 +47,7 @@ t="$(mktemp -d "${TMPDIR:-/tmp}/libcxx-runtime.XXXXXX")"; trap 'rm -rf "$t"' EXI
 cxx() {
   "$TC/bin/clang++" --no-default-config --target="$TARGET_TRIPLE" -isysroot "$SDK" \
     -mmacosx-version-min="$MACOS_MIN" -fuse-ld=lld -nostdinc++ \
-    -isystem "$TC/include/c++/v1" $RECAULK_INC \
+    -isystem "$TC/include/c++/v1" ${RECAULK_INC:+-isystem} ${RECAULK_INC:+"$RECAULK_INC"} \
     -nostdlib++ "$LIBCXX_LIB/libc++.1.dylib" -Wl,-rpath,"$LIBCXX_LIB" "$@"
 }
 
