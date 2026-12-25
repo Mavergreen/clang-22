@@ -47,6 +47,8 @@ link references, as ld64 does, and `-dead_strip_dylibs` cannot leave export-trie
 dylib (Aqua WebKit's), and
 `0010-clang-cc1as-target-sdk-version.patch`, so an assembled object records the SDK version the driver
 passes, as a compiled one does, and arm64 objects assembled from `.S` meet the 11.3 SDK pin (ours), and
+`0013-llvm-otool-honour-arch.patch`, so llvm-otool's `-arch` reads the slice it names, and fails when a
+fat file lacks it, instead of printing the host's slice (ours), and
 `0011-llvm-coro-frame-stable-alloca-sort.patch`, so a coroutine frame's layout depends on the IR alone,
 not on the C++ library the compiler was built against: the Linux-hosted and Mac-hosted clang22 lay out
 the same frame alike (ours, the same bytes as swift's), and

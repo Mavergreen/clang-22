@@ -1,0 +1,1 @@
+llvm-otool's -arch option now reads the slice you name from a universal file, and reports an error when that slice is missing, instead of always printing the host's.

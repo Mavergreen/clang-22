@@ -829,6 +829,7 @@ jobs:
             must env TC=$I/clang22 sh tests/headerpad-test.sh
             must env TC=$I/clang22 sh tests/cxx-modules-test.sh
             must env TC=$I/clang22 sh tests/install-name-reexport-test.sh
+            must env TC=$I/clang22 sh tests/otool-arch-test.sh
             must env TC=$I/clang22 LIBCXX_LIB=$I/libcxx22/lib sh tests/libcxx-runtime-test.sh
             must env TC=$I/clang22 sh tests/profile-runtime-test.sh
             must env TC=$I/clang22 sh tests/tbd-arch-test.sh
