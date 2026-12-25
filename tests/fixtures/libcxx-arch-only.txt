@@ -1,2 +1,49 @@
 # Names libcxx22's libc++.1.dylib exports on one arch only, "<arch> <name>", LC_ALL=C sorted
-# (tests/libcxx-shape-test.sh). Empty until a build shows one; each needs its reason.
+# (tests/libcxx-shape-test.sh). Each needs its reason.
+#
+# type_info objects and names (__ZTI, __ZTS) of classes with no key function: Apple's arm64 C++ ABI
+# compares type_info by name, so clang emits them hidden there (ItaniumCXXABI.cpp's RUK_NonUniqueHidden),
+# and each image has its own. Apple's libc++ does the same: the 11.3 SDK's libc++.1.tbd exports 30 of these
+# 42 for x86_64 and none for arm64 (measured 2026-12-25).
+x86_64 __ZTINSt3__110__time_getE
+x86_64 __ZTINSt3__110__time_putE
+x86_64 __ZTINSt3__110ctype_baseE
+x86_64 __ZTINSt3__110money_baseE
+x86_64 __ZTINSt3__111__money_getIcEE
+x86_64 __ZTINSt3__111__money_getIwEE
+x86_64 __ZTINSt3__111__money_putIcEE
+x86_64 __ZTINSt3__111__money_putIwEE
+x86_64 __ZTINSt3__112codecvt_baseE
+x86_64 __ZTINSt3__113messages_baseE
+x86_64 __ZTINSt3__114__num_get_baseE
+x86_64 __ZTINSt3__114__num_put_baseE
+x86_64 __ZTINSt3__118__time_get_storageIcEE
+x86_64 __ZTINSt3__118__time_get_storageIwEE
+x86_64 __ZTINSt3__120__time_get_c_storageIcEE
+x86_64 __ZTINSt3__120__time_get_c_storageIwEE
+x86_64 __ZTINSt3__19__num_getIcEE
+x86_64 __ZTINSt3__19__num_getIwEE
+x86_64 __ZTINSt3__19__num_putIcEE
+x86_64 __ZTINSt3__19__num_putIwEE
+x86_64 __ZTINSt3__19time_baseE
+x86_64 __ZTSNSt3__110__time_getE
+x86_64 __ZTSNSt3__110__time_putE
+x86_64 __ZTSNSt3__110ctype_baseE
+x86_64 __ZTSNSt3__110money_baseE
+x86_64 __ZTSNSt3__111__money_getIcEE
+x86_64 __ZTSNSt3__111__money_getIwEE
+x86_64 __ZTSNSt3__111__money_putIcEE
+x86_64 __ZTSNSt3__111__money_putIwEE
+x86_64 __ZTSNSt3__112codecvt_baseE
+x86_64 __ZTSNSt3__113messages_baseE
+x86_64 __ZTSNSt3__114__num_get_baseE
+x86_64 __ZTSNSt3__114__num_put_baseE
+x86_64 __ZTSNSt3__118__time_get_storageIcEE
+x86_64 __ZTSNSt3__118__time_get_storageIwEE
+x86_64 __ZTSNSt3__120__time_get_c_storageIcEE
+x86_64 __ZTSNSt3__120__time_get_c_storageIwEE
+x86_64 __ZTSNSt3__19__num_getIcEE
+x86_64 __ZTSNSt3__19__num_getIwEE
+x86_64 __ZTSNSt3__19__num_putIcEE
+x86_64 __ZTSNSt3__19__num_putIwEE
+x86_64 __ZTSNSt3__19time_baseE
