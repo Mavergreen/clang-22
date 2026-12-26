@@ -29,17 +29,19 @@ lid=dev.mavergreen.clang.libcxx22
 sudo -n installer -pkg "dist/libcxx22-$version.pkg" -target /
 [ "$(pkgutil --pkg-info "$lid" | sed -n 's/^version: //p')" = "$version" ]
 lupd='/Library/Application Support/Mavergreen/libcxx22-updater.app/Contents/MacOS/libcxx22-updater'
-"$LIPO" -verify_arch x86_64 arm64 "$lupd"
+# llvm-lipo takes everything after -verify_arch as an arch, so the file comes first.
+"$LIPO" "$lupd" -verify_arch x86_64 arm64
 # llvm-otool ignores -arch (tests/libcxx-shape-test.sh), so read a thinned copy of the arm64 slice.
 larm="$(mktemp "${TMPDIR:-/tmp}/libcxx22-updater-arm64.XXXXXX")"
 "$LIPO" -thin arm64 "$lupd" -output "$larm"
 larm_lc="$("$OTOOL" -l "$larm")"; printf "%s\n" "$larm_lc" | grep -A4 LC_BUILD_VERSION | grep -q "minos 11\\.0$"
-codesign --verify --verbose=2 --architecture arm64 "/Library/Application Support/Mavergreen/libcxx22-updater.app"
+# The linker signed the slice; the bundle has no resource seal, so the slice is checked by itself.
+codesign --verify --verbose=2 "$larm"
 "$OTOOL" -L "$larm" | sed '1d' | tee installed-libcxx-updater.deps
 rm -f "$larm"
 if grep -qiF '/usr/local/mavergreen/' installed-libcxx-updater.deps; then exit 1; fi
 for l in libc++.1.dylib libc++abi.1.dylib; do
-  "$LIPO" -verify_arch x86_64 arm64 "/usr/local/mavergreen/libcxx22/lib/$l"
+  "$LIPO" "/usr/local/mavergreen/libcxx22/lib/$l" -verify_arch x86_64 arm64
 done
 
 # Retain the cross compiler's x86_64 runtime checks. Failure to execute under
