@@ -1,0 +1,1 @@
+Programs for Apple Silicon that use std::make_exception_ptr now link, with Recaulk supplying the function that macOS 11 through 14 lack. No Mac running those versions has tested it yet.

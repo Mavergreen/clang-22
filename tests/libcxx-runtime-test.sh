@@ -10,6 +10,9 @@
 #              default $WORK/stage$CROSS_PREFIX
 #   LIBCXX_LIB directory holding libc++.1.dylib and libc++abi.1.dylib, default $LIBCXX_STAGE/lib.
 #              When it is $LIBCXX_PREFIX/lib (an installed product) no DYLD_* is set at all.
+#   LIBCXX_ARCH x86_64 (default: 10.9 with the 10.9 SDK, run under Rosetta on Apple Silicon) or arm64
+#              (HOST_MACOS_MIN with the 11.3 SDK, the fat dylibs' arm64 slice; needs an arm64 host).
+#              arm64 leaves out include/recaulk, whose back-fills are for 10.9.
 #
 # The installed-layout check: on a 10.9 box with clang22 and libcxx22 installed,
 #   TC=/usr/local/mavergreen/clang22 LIBCXX_LIB=/usr/local/mavergreen/libcxx22/lib sh tests/libcxx-runtime-test.sh
@@ -27,7 +30,15 @@ NM="${NM:-nm}"; OTOOL="${OTOOL:-otool}"
 [ -f "$LIBCXX_LIB/libc++.1.dylib" ] && [ -f "$LIBCXX_LIB/libc++abi.1.dylib" ] \
   || { echo "libcxx22 not staged at $LIBCXX_LIB -- skipping"; exit 77; }
 
-SDK="$(sh "$SHIPYARD_SCRIPTS/fetch_sdk.sh")"
+RECAULK_INC="$TC/include/recaulk"
+case "${LIBCXX_ARCH:-x86_64}" in
+  x86_64) SDK="$(sh "$SHIPYARD_SCRIPTS/fetch_sdk.sh")" ;;
+  arm64)
+    [ "$(uname -m)" = arm64 ] || { echo "LIBCXX_ARCH=arm64 needs an arm64 host -- skipping"; exit 77; }
+    SDK="$(sh "$SHIPYARD_SCRIPTS/fetch_sdk.sh" --arch arm64)"
+    TARGET_TRIPLE="arm64-apple-macos$HOST_MACOS_MIN"; MACOS_MIN="$HOST_MACOS_MIN"; RECAULK_INC="" ;;
+  *) echo "FAIL: LIBCXX_ARCH must be x86_64 or arm64, not '$LIBCXX_ARCH'" >&2; exit 1 ;;
+esac
 [ -d "$SDK" ] || { echo "FAIL: 10.9 SDK not found: '$SDK'" >&2; exit 1; }
 
 t="$(mktemp -d "${TMPDIR:-/tmp}/libcxx-runtime.XXXXXX")"; trap 'rm -rf "$t"' EXIT   # template: 10.9 BSD mktemp requires one
@@ -36,7 +47,7 @@ t="$(mktemp -d "${TMPDIR:-/tmp}/libcxx-runtime.XXXXXX")"; trap 'rm -rf "$t"' EXI
 cxx() {
   "$TC/bin/clang++" --no-default-config --target="$TARGET_TRIPLE" -isysroot "$SDK" \
     -mmacosx-version-min="$MACOS_MIN" -fuse-ld=lld -nostdinc++ \
-    -isystem "$TC/include/c++/v1" -isystem "$TC/include/recaulk" \
+    -isystem "$TC/include/c++/v1" ${RECAULK_INC:+-isystem} ${RECAULK_INC:+"$RECAULK_INC"} \
     -nostdlib++ "$LIBCXX_LIB/libc++.1.dylib" -Wl,-rpath,"$LIBCXX_LIB" "$@"
 }
 
@@ -74,6 +85,7 @@ fi
 printf '%s\n' "$syms" | grep -q ' U __ZNSt3__1' \
   || { echo "FAIL: the program imports no libc++ symbols" >&2; exit 1; }
 
+if [ "${LIBCXX_ARCH:-x86_64}" = x86_64 ]; then
 echo "==> can this host execute x86_64?"
 # A fresh arm64 runner may not have Rosetta yet; prime it as tests/smoke-native.sh does.
 if [ "$(uname -m)" != x86_64 ]; then
@@ -88,6 +100,7 @@ printf 'int main(void){return 0;}\n' > "$t/probe.c"
 "$TC/bin/clang" --no-default-config --target="$TARGET_TRIPLE" -isysroot "$SDK" -mmacosx-version-min="$MACOS_MIN" \
   -fuse-ld=lld "$t/probe.c" -o "$t/probe" || { echo "FAIL: cannot compile the probe" >&2; exit 1; }
 "$t/probe" >/dev/null 2>&1 || { echo "FAIL: this host runs x86_64, but not the x86_64/10.9 probe" >&2; exit 1; }
+fi
 
 echo "==> run"
 run "$t/runtime" > "$t/out" 2> "$t/err" || { echo "FAIL: the program exited non-zero" >&2; cat "$t/out" "$t/err" >&2; exit 1; }
@@ -122,6 +135,9 @@ fi
 # The dlopen really loaded the system libc++, so the coexistence claim is a fact, not a no-op.
 grep -q '[ :]/usr/lib/libc++\.1\.dylib$' "$t/libs" \
   || { echo "FAIL: the system /usr/lib/libc++.1.dylib never loaded into the process" >&2; exit 1; }
+
+# The default cfg below targets x86_64 only.
+[ "${LIBCXX_ARCH:-x86_64}" = x86_64 ] || { echo "OK libcxx-runtime ($LIBCXX_ARCH)"; exit 0; }
 
 # The default cfg (QUEUE 379): a link that names libcxx22's libc++.1.dylib takes libc++ from it alone.
 # Its portable-ld used to append a load_hidden libc++.a anyway, and with two libc++ in the image

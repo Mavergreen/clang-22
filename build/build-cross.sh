@@ -67,6 +67,7 @@ if [ -n "$BOOTSTRAP" ]; then
   done
   sh "$HERE/stage-darwin-runtimes.sh" "$SRC" "$WORK/runtimes-stage-x86_64" \
     "$WORK/runtimes-stage-arm64" "$STAGE" "$BOOTSTRAP"
+  ARM64_RT_LIBCXX="$WORK/runtimes-stage-arm64/lib/libc++.a"
   mkdir -p "$RT64"
   BUILD_CC="$BOOTSTRAP/bin/clang"
   BUILD_TOOLS="$BOOTSTRAP/bin"
@@ -232,7 +233,10 @@ shipyard-cmake -G Ninja -S "$SRC/runtimes" -B "$RT64/build" \
   -DCMAKE_C_COMPILER="$STAGE/bin/clang" -DCMAKE_CXX_COMPILER="$STAGE/bin/clang++" \
   -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET="$HOST_MACOS_MIN" \
   -DCMAKE_OSX_SYSROOT="$HOST_SDK" \
-  -DLLVM_ENABLE_RUNTIMES=compiler-rt \
+  -DLLVM_ENABLE_RUNTIMES='libcxx;compiler-rt' \
+  -DLIBCXX_CXX_ABI=system-libcxxabi "-DLIBCXX_CXX_ABI_INCLUDE_PATHS=$SRC/libcxxabi/include" \
+  -DLIBCXX_ENABLE_NEW_DELETE_DEFINITIONS=ON -DLIBCXX_USE_COMPILER_RT=ON -DLIBCXX_INCLUDE_TESTS=OFF \
+  -DLIBCXX_ENABLE_SHARED=OFF \
   -DLLVM_INCLUDE_TESTS=OFF -DCOMPILER_RT_INCLUDE_TESTS=OFF \
   "-DCMAKE_IGNORE_PREFIX_PATH=/opt/pkg;/opt/homebrew;/usr/local;/opt/local;/sw" \
   -DDARWIN_macosx_CACHED_SYSROOT="$HOST_SDK" \
@@ -252,6 +256,7 @@ for a in libclang_rt.osx.a libclang_rt.profile_osx.a; do
   mv "$RT64/$a" "$x86"
   echo "    $a: $("$LIPO" -info "$x86" | sed -n 's/.*: //p')"
 done
+ARM64_RT_LIBCXX="$RT64/install/lib/libc++.a"
 
 BUILD_CC="$STAGE/bin/clang"
 BUILD_TOOLS="$STAGE/bin"
@@ -259,19 +264,13 @@ fi
 
 echo "==> 5. assemble: Recaulk + clang.cfg (default target = x86_64 Mavericks)"
 install -d "$STAGE/lib" "$STAGE/include" "$STAGE/libexec" "$STAGE/SDKs"
-# librecaulk.a gains an arm64 stub slice, so the cfgs' tail argument holds for an arm64 link (step 4b).
-# arm64 targets 11.0, which has everything Recaulk back-fills, so the slice defines one hidden symbol
-# nothing references and no arm64 link loads a member. -Xarch_x86_64 cannot scope the cfg line instead:
-# clang drops it from a cfg tail, and on a command line it moves the archive ahead of the program's inputs.
-printf '%s\n' '__attribute__((visibility("hidden"))) const char mavergreen_recaulk_arm64_stub = 0;' \
-  > "$RT64/recaulk-arm64-stub.c"
-set --
-if [ -n "$BOOTSTRAP" ]; then set -- --no-default-config --target=arm64-apple-macos11; fi
-"$BUILD_CC" "${1+"$@"}" -arch arm64 -mmacosx-version-min="$HOST_MACOS_MIN" -isysroot "$HOST_SDK" \
-  -c "$RT64/recaulk-arm64-stub.c" -o "$RT64/recaulk-arm64-stub.o"
-rm -f "$RT64/librecaulk-arm64.a"
-"$BUILD_TOOLS/llvm-ar" rcs "$RT64/librecaulk-arm64.a" "$RT64/recaulk-arm64-stub.o"
-"$LIPO" -create "$RECAULK_A" "$RT64/librecaulk-arm64.a" -output "$STAGE/lib/librecaulk.a"
+# librecaulk.a's arm64 slice is Recaulk's librecaulk-arm64.a, so the cfgs' tail argument holds for an arm64
+# link (step 4b). It back-fills the one name arm64 programs built with these headers need and macOS 11 to 14
+# lack, __cxa_init_primary_exception (std::make_exception_ptr); a link that needs no such name loads no member
+# (tests/arm64-link-test.sh). -Xarch_x86_64 cannot scope the cfg line instead: clang drops it from a cfg tail,
+# and on a command line it moves the archive ahead of the program's inputs.
+RECAULK_LIB="$(dirname "$RECAULK_A")"
+"$LIPO" -create "$RECAULK_A" "$RECAULK_LIB/librecaulk-arm64.a" -output "$STAGE/lib/librecaulk.a"
 # librecaulk-libsystem.a and librecaulk-rest.a: Recaulk's own split of librecaulk.a (its README, "The libSystem
 # pair"). librecaulk-libsystem.a holds the members that define a name 10.9's libSystem exports
 # (pthread_get_stacksize_np, sysconf, close, posix_spawn and the rest), librecaulk-rest.a every other member, and
@@ -282,21 +281,21 @@ rm -f "$RT64/librecaulk-arm64.a"
 # program's inputs (tests/recaulk-libsystem-order-test.sh) and librecaulk-rest.a at the tail, so a program's own
 # definitions of the C++ ABI names still win (tests/own-cxxabi-link-test.sh). Recaulk decides the split, so the
 # toolchain copies it; refused without pthread_get_stacksize_np, the reason it exists.
-RECAULK_LIB="$(dirname "$RECAULK_A")"
 RECAULK_OVERRIDES="$(dirname "$RECAULK_LIB")/share/recaulk/libsystem-overrides.txt"
 grep -qx '_pthread_get_stacksize_np' "$RECAULK_OVERRIDES" \
   || { echo "FATAL: Recaulk's libsystem-overrides.txt does not name pthread_get_stacksize_np" >&2; exit 1; }
-# Each archive's arm64 slice is its own stub, defining its own hidden name, so the two never collide.
-for part in libsystem rest; do
-  printf '%s\n' "__attribute__((visibility(\"hidden\"))) const char mavergreen_recaulk_${part}_arm64_stub = 0;" \
-    > "$RT64/recaulk-$part-arm64-stub.c"
-  "$BUILD_CC" "${1+"$@"}" -arch arm64 -mmacosx-version-min="$HOST_MACOS_MIN" -isysroot "$HOST_SDK" \
-    -c "$RT64/recaulk-$part-arm64-stub.c" -o "$RT64/recaulk-$part-arm64-stub.o"
-  rm -f "$RT64/librecaulk-$part-arm64.a"
-  "$BUILD_TOOLS/llvm-ar" rcs "$RT64/librecaulk-$part-arm64.a" "$RT64/recaulk-$part-arm64-stub.o"
-done
+# macOS 11's libSystem needs no override, so librecaulk-libsystem.a's arm64 slice is a stub: one hidden symbol
+# nothing references. librecaulk-rest.a's is librecaulk.a's, the back-fills whole.
+printf '%s\n' '__attribute__((visibility("hidden"))) const char mavergreen_recaulk_libsystem_arm64_stub = 0;' \
+  > "$RT64/recaulk-libsystem-arm64-stub.c"
+set --
+if [ -n "$BOOTSTRAP" ]; then set -- --no-default-config --target=arm64-apple-macos11; fi
+"$BUILD_CC" "${1+"$@"}" -arch arm64 -mmacosx-version-min="$HOST_MACOS_MIN" -isysroot "$HOST_SDK" \
+  -c "$RT64/recaulk-libsystem-arm64-stub.c" -o "$RT64/recaulk-libsystem-arm64-stub.o"
+rm -f "$RT64/librecaulk-libsystem-arm64.a"
+"$BUILD_TOOLS/llvm-ar" rcs "$RT64/librecaulk-libsystem-arm64.a" "$RT64/recaulk-libsystem-arm64-stub.o"
 "$LIPO" -create "$RECAULK_LIB/librecaulk-libsystem.a" "$RT64/librecaulk-libsystem-arm64.a" -output "$STAGE/lib/librecaulk-libsystem.a"
-"$LIPO" -create "$RECAULK_LIB/librecaulk-rest.a" "$RT64/librecaulk-rest-arm64.a" -output "$STAGE/lib/librecaulk-rest.a"
+"$LIPO" -create "$RECAULK_LIB/librecaulk-rest.a" "$RECAULK_LIB/librecaulk-arm64.a" -output "$STAGE/lib/librecaulk-rest.a"
 # The names librecaulk-libsystem.a's members override, one per line, for shipyard's conformance check: a product
 # binary that imports one of them from libSystem was linked without Recaulk's copy.
 install -d "$STAGE/share/recaulk"
@@ -347,6 +346,38 @@ mav_defined_externals "$STAGE/lib/clang/$CLANG_LINE/lib/darwin/libclang_rt.osx.a
 clash="$(LC_ALL=C comm -12 "$ABI_CHECK/libcxx.defs" "$ABI_CHECK/builtins.defs")"
 [ -z "$clash" ] || { echo "FATAL: libc++.a defines what libclang_rt.osx.a defines, so -all_load links fail:" >&2; printf '%s\n' "$clash" >&2; exit 1; }
 echo "    builtins: libc++.a defines none of libclang_rt.osx.a's $(wc -l < "$ABI_CHECK/builtins.defs" | tr -d ' ') symbols"
+# libcxx22's arm64 slice (QUEUE 371, INGREDIENTS.md "libcxx22 for arm64"): LLVM's libc++ for
+# arm64-apple-macos11, kept out of the toolchain, on macOS 11's libc++abi. Held to arm64 alone at 11.0 on the
+# 11.3 SDK, to no Recaulk reference (a leaked x86_64 cfg once compiled Recaulk's headers into it), to no
+# builtin compiler-rt defines, and to C++ ABI needs exactly build/cxxabi-backfills-arm64.txt.
+LIBCXX_ARM64="$WORK/libcxx-arm64"; rm -rf "$LIBCXX_ARM64"; mkdir -p "$LIBCXX_ARM64"
+[ -f "$ARM64_RT_LIBCXX" ] || { echo "FATAL: the arm64 runtimes build made no libc++.a at $ARM64_RT_LIBCXX" >&2; exit 1; }
+cp "$ARM64_RT_LIBCXX" "$LIBCXX_ARM64/libc++.a"
+. "$SHIPYARD_SCRIPTS/sdk-pins.sh"
+slices="$(sh "$SHIPYARD_SCRIPTS/macho-slices.sh" "$LIBCXX_ARM64/libc++.a")" || { echo "FATAL: the arm64 libc++.a is not a readable Mach-O" >&2; exit 1; }
+while read -r s_arch s_ft s_minos s_sdk; do
+  [ "$s_arch" = arm64 ] || { echo "FATAL: the arm64 libc++.a has a $s_arch slice" >&2; exit 1; }
+  why="$(shipyard_sdk_rule "$s_arch" "$s_ft" "$s_minos" "$s_sdk")" || { echo "FATAL: the arm64 libc++.a: $why" >&2; exit 1; }
+done <<SLICES
+$slices
+SLICES
+"${NM:-nm}" -u -arch arm64 "$LIBCXX_ARM64/libc++.a" > "$ABI_CHECK/libcxx-arm64.undef" 2>/dev/null \
+  || { echo "FATAL: ${NM:-nm} -u -arch arm64 failed on $LIBCXX_ARM64/libc++.a" >&2; exit 1; }
+[ -s "$ABI_CHECK/libcxx-arm64.undef" ] || { echo "FATAL: the arm64 libc++.a references nothing, so the Recaulk check would pass vacuously" >&2; exit 1; }
+recaulk_refs="$(grep -E '^_+recaulk_' "$ABI_CHECK/libcxx-arm64.undef" | LC_ALL=C sort -u || true)"
+[ -z "$recaulk_refs" ] || { echo "FATAL: the arm64 libc++.a references Recaulk, so an x86_64 cfg reached its build:" >&2; printf '%s\n' "$recaulk_refs" >&2; exit 1; }
+mav_defined_externals "$LIBCXX_ARM64/libc++.a" arm64 > "$ABI_CHECK/libcxx-arm64.defs" || exit 1
+mav_defined_externals "$STAGE/lib/clang/$CLANG_LINE/lib/darwin/libclang_rt.osx.a" arm64 > "$ABI_CHECK/builtins-arm64.defs" || exit 1
+[ -s "$ABI_CHECK/builtins-arm64.defs" ] || { echo "FATAL: libclang_rt.osx.a's arm64 slice defines nothing" >&2; exit 1; }
+clash="$(LC_ALL=C comm -12 "$ABI_CHECK/libcxx-arm64.defs" "$ABI_CHECK/builtins-arm64.defs")"
+[ -z "$clash" ] || { echo "FATAL: the arm64 libc++.a defines what libclang_rt.osx.a defines:" >&2; printf '%s\n' "$clash" >&2; exit 1; }
+mkdir -p "$ABI_CHECK/arm64"
+mav_libcxx_abi_needs "$BUILD_CC" "$HOST_SDK" "$LIBCXX_ARM64/libc++.a" "$ABI_CHECK/arm64" "$STAGE/lib/clang/$CLANG_LINE" \
+  "arm64-apple-macos$HOST_MACOS_MIN" "$HOST_MACOS_MIN" > "$ABI_CHECK/arm64/needs" || exit 1
+grep -v '^#' "$HERE/cxxabi-backfills-arm64.txt" > "$ABI_CHECK/arm64/allowed"
+cmp -s "$ABI_CHECK/arm64/allowed" "$ABI_CHECK/arm64/needs" \
+  || { echo "FATAL: the arm64 libc++ needs other C++ ABI names than build/cxxabi-backfills-arm64.txt lists:" >&2; diff "$ABI_CHECK/arm64/allowed" "$ABI_CHECK/arm64/needs" >&2; exit 1; }
+echo "    arm64 libc++.a: arm64 at $HOST_MACOS_MIN, no Recaulk, needs $(wc -l < "$ABI_CHECK/arm64/needs" | tr -d ' ') back-filled name(s) beyond macOS 11's libc++abi"
 RTREL="${RTDIR#"$STAGE"/}"          # e.g. lib/x86_64-apple-macos10.9
 echo "    target C++ runtime: $RTREL"
 

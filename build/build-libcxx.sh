@@ -80,49 +80,80 @@ RECAULK_EXPORTS_A="$WORK/recaulk/lib/librecaulk-cxxabi-exports.a"
 [ -f "$RECAULK_EXPORTS_A" ] || { echo "FATAL: $RECAULK_EXPORTS_A missing -- run build-cross.sh first" >&2; exit 1; }
 echo "==> runtimes archives: ${RTDIR#"$CROSS_STAGE"/}"
 
+# platform: the arm64 slice (QUEUE 371) is LLVM's libc++ for arm64-apple-macos11 on the 11.3 SDK,
+# staged by build-cross.sh outside the toolchain, on macOS 11's libc++abi plus Recaulk's arm64 back-fills.
+ARM64_LIBCXX_A="$WORK/libcxx-arm64/libc++.a"
+[ -f "$ARM64_LIBCXX_A" ] || { echo "FATAL: $ARM64_LIBCXX_A missing -- run build-cross.sh first" >&2; exit 1; }
+HOST_SDK="$(sh "$SHIPYARD_SCRIPTS/fetch_sdk.sh" --arch arm64)"
+[ -d "$HOST_SDK" ] || { echo "FATAL: 11.3 SDK not found: '$HOST_SDK'" >&2; exit 1; }
+LIPO_TOOL="$(dirname "$CC")/llvm-lipo"
+
 EXP="$WORK/libcxx-exports"
 OUT="$LIBCXX_STAGE/lib"
 # Only the two products are replaced: LIBCXX_STAGE may be pointed at a tree that holds more.
 rm -rf "$EXP"; mkdir -p "$EXP" "$OUT"
 rm -f "$OUT/libc++.1.dylib" "$OUT/libc++abi.1.dylib"
 
-echo "==> export lists"
-# llvm-nm warns "<archive>:<member>: no symbols" for each empty member (fstream.cpp.o, ...): expected,
-# so it is dropped; anything else nm says still reaches the log.
-mav_export_list "$RTDIR/libc++.a" > "$EXP/libc++.exp" 2> "$EXP/libc++.err" || { cat "$EXP/libc++.err" >&2; exit 1; }
-grep -v ': no symbols$' "$EXP/libc++.err" >&2 || true
-# Recaulk's libc++abi back-fills: its __cxa_ functions and the type_info objects (__ZTI/__ZTS).
-mav_export_list "$RECAULK_A" > "$EXP/recaulk.all" || exit 1
-grep -E '^(___cxa_|__ZT[IS])' "$EXP/recaulk.all" > "$EXP/libc++abi.exp" || true
-mav_export_list "$RECAULK_EXPORTS_A" > "$EXP/recaulk-cxxabi-exports" || exit 1
-[ "$(wc -l < "$EXP/recaulk-cxxabi-exports" | tr -d ' ')" = 2 ] \
-  || { echo "FATAL: $RECAULK_EXPORTS_A defines other than the two catch vtables:" >&2; cat "$EXP/recaulk-cxxabi-exports" >&2; exit 1; }
-cat "$EXP/recaulk-cxxabi-exports" >> "$EXP/libc++abi.exp"
-for lib in libc++ libc++abi; do
-  [ -s "$EXP/$lib.exp" ] || { echo "FATAL: nothing for $lib.1.dylib to export (is Recaulk older than 20261019.1?)" >&2; exit 1; }
-  echo "    $lib.exp: $(wc -l < "$EXP/$lib.exp" | tr -d ' ') symbols"
-done
-set --
-while read -r sym; do set -- "$@" "-Wl,-u,$sym"; done < "$EXP/libc++abi.exp"
-
-echo "==> link"
-link() {
-  "$CC" --no-default-config "--target=$TARGET_TRIPLE" -isysroot "$SDK" "-mmacosx-version-min=$MACOS_MIN" \
-    -resource-dir "$RESOURCE_DIR" -fuse-ld=lld -dynamiclib -compatibility_version 1.0.0 \
-    -current_version 1.0.0 -Wl,-application_extension "$@"
+# relink ARCH TRIPLE MIN SDK LIBCXX_A BACKFILLS [CATCH_EXPORTS_A]: one slice of each dylib, in $EXP/ARCH.
+relink() {
+  _arch=$1 _triple=$2 _min=$3 _sdk=$4 _libcxx_a=$5 _backfills=$6 _catch_a=${7:-}
+  _x="$EXP/$_arch"; mkdir -p "$_x"
+  echo "==> $_arch: export lists"
+  # llvm-nm warns "<archive>:<member>: no symbols" for each empty member (fstream.cpp.o, ...): expected,
+  # so it is dropped; anything else nm says still reaches the log.
+  mav_export_list "$_libcxx_a" "$_arch" > "$_x/libc++.exp" 2> "$_x/libc++.err" || { cat "$_x/libc++.err" >&2; exit 1; }
+  grep -v ': no symbols$' "$_x/libc++.err" >&2 || true
+  # Recaulk's libc++abi back-fills for this arch: its __cxa_ functions and the type_info objects
+  # (__ZTI/__ZTS), which must be exactly BACKFILLS, the names this arch's system libc++abi lacks.
+  mav_export_list "$RECAULK_A" "$_arch" > "$_x/recaulk.all" || exit 1
+  grep -E '^(___cxa_|__ZT[IS])' "$_x/recaulk.all" > "$_x/libc++abi.exp" || true
+  grep -v '^#' "$_backfills" | LC_ALL=C sort -u > "$_x/want"
+  cmp -s "$_x/want" "$_x/libc++abi.exp" || {
+    echo "FATAL: Recaulk's $_arch libc++abi back-fills differ from ${_backfills#"$REPO_ROOT"/} (arm64: QUEUE 378):" >&2
+    diff "$_x/want" "$_x/libc++abi.exp" >&2; exit 1; }
+  if [ -n "$_catch_a" ]; then
+    mav_export_list "$_catch_a" "$_arch" > "$_x/catch" || exit 1
+    [ "$(wc -l < "$_x/catch" | tr -d ' ')" = 2 ] \
+      || { echo "FATAL: $_catch_a defines other than the two catch vtables:" >&2; cat "$_x/catch" >&2; exit 1; }
+    cat "$_x/catch" >> "$_x/libc++abi.exp"
+  fi
+  for _lib in libc++ libc++abi; do
+    [ -s "$_x/$_lib.exp" ] || { echo "FATAL: nothing for $_arch $_lib.1.dylib to export" >&2; exit 1; }
+    echo "    $_lib.exp: $(wc -l < "$_x/$_lib.exp" | tr -d ' ') symbols"
+  done
+  set --
+  while read -r _sym; do set -- "$@" "-Wl,-u,$_sym"; done < "$_x/libc++abi.exp"
+  [ -z "$_catch_a" ] || set -- "$@" "$_catch_a"
+  echo "==> $_arch: link"
+  _link() {
+    "$CC" --no-default-config "--target=$_triple" -isysroot "$_sdk" "-mmacosx-version-min=$_min" \
+      -resource-dir "$RESOURCE_DIR" -fuse-ld=lld -dynamiclib -compatibility_version 1.0.0 \
+      -current_version 1.0.0 -Wl,-application_extension "$@"
+  }
+  _link -install_name "$LIBCXX_PREFIX/lib/libc++abi.1.dylib" \
+    "$@" -Wl,-reexport-lc++abi "$RECAULK_A" \
+    -Wl,-exported_symbols_list,"$_x/libc++abi.exp" -o "$_x/libc++abi.1.dylib"
+  _link -install_name @loader_path/libc++abi.1.dylib \
+    "$@" -Wl,-reexport-lc++abi "$RECAULK_A" \
+    -Wl,-exported_symbols_list,"$_x/libc++abi.exp" -o "$_x/libc++abi.1-reexported-as.dylib"
+  # libc++.1.dylib is @rpath/libc++.1.dylib, at the same path: a program names the directory with an
+  # LC_RPATH (-Wl,-rpath,$LIBCXX_PREFIX/lib) or bundles it beside itself, and one already linked by the old
+  # absolute name still loads this same file, so one copy runs in any load order (swift's 10.9.5 proof,
+  # 2026-11-23). libc++abi.1.dylib keeps its absolute name, which keeps libc++abi single.
+  _link -install_name @rpath/libc++.1.dylib \
+    -Wl,-force_load,"$_libcxx_a" -Wl,-reexport_library,"$_x/libc++abi.1-reexported-as.dylib" -Wl,-reexport-lc++abi "$RECAULK_A" \
+    -Wl,-exported_symbols_list,"$_x/libc++.exp" -o "$_x/libc++.1.dylib"
 }
-link -install_name "$LIBCXX_PREFIX/lib/libc++abi.1.dylib" \
-  "$@" "$RECAULK_EXPORTS_A" -Wl,-reexport-lc++abi "$RECAULK_A" \
-  -Wl,-exported_symbols_list,"$EXP/libc++abi.exp" -o "$OUT/libc++abi.1.dylib"
-link -install_name @loader_path/libc++abi.1.dylib \
-  "$@" "$RECAULK_EXPORTS_A" -Wl,-reexport-lc++abi "$RECAULK_A" \
-  -Wl,-exported_symbols_list,"$EXP/libc++abi.exp" -o "$EXP/libc++abi.1-reexported-as.dylib"
-# libc++.1.dylib is @rpath/libc++.1.dylib, at the same path: a program names the directory with an
-# LC_RPATH (-Wl,-rpath,$LIBCXX_PREFIX/lib) or bundles it beside itself, and one already linked by the old
-# absolute name still loads this same file, so one copy runs in any load order (swift's 10.9.5 proof,
-# 2026-11-23). libc++abi.1.dylib keeps its absolute name, which keeps libc++abi single.
-link -install_name @rpath/libc++.1.dylib \
-  -Wl,-force_load,"$RTDIR/libc++.a" -Wl,-reexport_library,"$EXP/libc++abi.1-reexported-as.dylib" -Wl,-reexport-lc++abi "$RECAULK_A" \
-  -Wl,-exported_symbols_list,"$EXP/libc++.exp" -o "$OUT/libc++.1.dylib"
+
+# x86_64 at 10.9 carries the two catch vtables (LLVM 22's catch rules over 10.9's runtime); macOS 11's
+# libc++abi already catches by those rules, so arm64 exports its back-fills alone.
+relink x86_64 "$TARGET_TRIPLE" "$MACOS_MIN" "$SDK" "$RTDIR/libc++.a" "$REPO_ROOT/build/cxxabi-backfills.txt" "$RECAULK_EXPORTS_A"
+relink arm64 "arm64-apple-macos$HOST_MACOS_MIN" "$HOST_MACOS_MIN" "$HOST_SDK" "$ARM64_LIBCXX_A" "$REPO_ROOT/build/cxxabi-backfills-arm64.txt"
+
+echo "==> merge"
+for lib in libc++.1.dylib libc++abi.1.dylib; do
+  "$LIPO_TOOL" -create "$EXP/x86_64/$lib" "$EXP/arm64/$lib" -output "$OUT/$lib"
+  echo "    $lib: $("$LIPO_TOOL" -archs "$OUT/$lib")"
+done
 
 echo "OK: libcxx22 staged at $LIBCXX_STAGE"

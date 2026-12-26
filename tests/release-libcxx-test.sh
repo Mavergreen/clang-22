@@ -17,7 +17,7 @@ res="$(awk '
     if ($0 ~ /^ *run: sh build\/build-cross\.sh$/) mark("cross")
     if ($0 ~ /^ *(run: )?sh build\/build-libcxx\.sh$/) mark("relink")
     if ($0 ~ /^ *(run: )?sh tests\/libcxx-shape-test\.sh$/) mark("shape")
-    if ($0 ~ /sh build\/build-darwin-updater\.sh libcxx libcxx22-updater /) mark("updater")
+    if ($0 ~ /sh build\/build-libcxx-updater\.sh "\$MAVERICKS_BUILD_ROOT\/clang-updater-libcxx"$/) mark("updater")
     if ($0 ~ /UPD_APP="\$MAVERICKS_BUILD_ROOT\/clang-updater-libcxx\/libcxx22-updater\.app" sh build\/package-libcxx-pkg\.sh/) mark("package")
     if ($0 ~ /^ *uses: actions\/upload-artifact@/) uploading = NR
     if ($0 ~ /^ *name: variant-libcxx$/ && uploading && NR - uploading < 3) { up = 1; mark("upload") }
@@ -48,6 +48,14 @@ apple="$(sed -n '/^  on-apple-silicon:$/,/^  scan:$/p' "$W")"
 printf '%s\n' "$apple" | grep -q 'name: clang22-libcxx-test'
 printf '%s\n' "$apple" | grep -q 'export LIBCXX_LIB='
 grep -q 'libcxx-runtime cxxabi-interop' "$ROOT/build/test-installed-apple-silicon.sh"
+grep -q '^LIBCXX_ARCH=arm64 LIBCXX_LIB=/usr/local/mavergreen/libcxx22/lib sh tests/libcxx-runtime-test.sh$' "$ROOT/build/test-installed-apple-silicon.sh" \
+  || { echo "FAIL: on-apple-silicon does not run libcxx22's arm64 slice (QUEUE 371)"; exit 1; }
+printf '%s\n' "$apple" | grep -q 'with: { name: variant-libcxx, path: dist }' \
+  || { echo "FAIL: on-apple-silicon does not install libcxx22's pkg"; exit 1; }
+grep -q -- '--host-arch x86_64,arm64 ' "$ROOT/build/package-libcxx-pkg.sh" \
+  || { echo "FAIL: libcxx22's pkg is not universal (--host-arch x86_64,arm64)"; exit 1; }
+grep -q -- '--arch x86_64 --arch arm64 ' "$ROOT/build/build-libcxx-updater.sh" \
+  || { echo "FAIL: libcxx22's updater is not universal"; exit 1; }
 
 # The libcxx22 sign call, the whole continued command: its floor, title, pkg and feed dir.
 call="$(awk '
