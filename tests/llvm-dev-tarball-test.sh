@@ -103,4 +103,59 @@ rm -rf "$T/inc"; cp -R "$FIX" "$T/inc"; sed '/LLVM_TARGETS_TO_BUILD/d' "$FIX/lib
 rc=0; sh "$PKG" "$T/inc" darwin-arm64 "$T/i" >/dev/null 2>&1 || rc=$?
 [ "$rc" = 1 ] || fail "stage without LLVM_TARGETS_TO_BUILD exited $rc, wanted 1"
 
+# A split stage forwards headers and tools by relative links. They must become
+# real files inside the archive, including llvm-config's host runtime.
+mkdir "$T/split"
+cp -R "$FIX" "$T/split/clang22"
+stage=$T/split/clang22
+llvm=$T/split/llvm22
+mkdir -p "$llvm/bin" "$llvm/include" "$llvm/lib/cmake" "$T/split/libcxx22/lib/x86_64-unknown-linux-gnu"
+mv "$stage"/lib/libLLVM*.a "$llvm/lib/"
+mv "$stage/lib/cmake/llvm" "$llvm/lib/cmake/"
+mv "$stage/bin/llvm-config" "$llvm/bin/"
+ln -s ../../llvm22/bin/llvm-config "$stage/bin/llvm-config"
+for h in llvm llvm-c; do
+  mv "$stage/include/$h" "$llvm/include/"
+  ln -s "../../llvm22/include/$h" "$stage/include/$h"
+done
+for lib in libc++ libc++abi; do
+  echo "$lib" > "$T/split/libcxx22/lib/$lib.1.dylib"
+  echo "$lib" > "$T/split/libcxx22/lib/x86_64-unknown-linux-gnu/$lib.so.1"
+done
+cat > "$T/lipo" <<'LIPO'
+#!/bin/sh
+set -eu
+[ "$2" = -thin ] && [ "$3" = arm64 ] && [ "$4" = -output ] || exit 1
+cp "$1" "$5"
+echo "$3" >> "$5"
+LIPO
+chmod +x "$T/lipo"
+for platform in linux-x86_64 darwin-arm64; do
+  LLVM_LIPO="$T/lipo" sh "$PKG" "$stage" "$platform" "$T/out" "$llvm" >/dev/null
+  mkdir "$T/$platform"
+  tar xzf "$T/out/llvm22-dev-$FULL-$platform.tar.gz" -C "$T/$platform"
+  tree=$T/$platform/llvm22-dev
+  [ -z "$(find "$tree" -type l -print)" ] || fail "split archive retained sibling links"
+  for path in bin/llvm-config include/llvm-c/Core.h include/llvm/ADT/StringRef.h lib/libLLVMCore.a lib/cmake/llvm/LLVMConfig.cmake; do
+    [ -f "$tree/$path" ] || fail "missing $path"
+  done
+  [ -x "$tree/bin/llvm-config" ] || fail "llvm-config lost execute permission"
+done
+grep -q arm64 "$tree/lib/libLLVMCore.a" || fail "universal LLVM library was not thinned"
+for lib in libc++ libc++abi; do
+  [ -f "$tree/lib/$lib.1.dylib" ] || fail "missing Darwin $lib"
+  [ -f "$T/linux-x86_64/llvm22-dev/lib/$lib.so.1" ] || fail "missing Linux $lib"
+done
+ln -s "$llvm/include/llvm-c/Core.h" "$stage/include/clang-c/escape.h"
+if sh "$PKG" "$stage" linux-x86_64 "$T/invalid" "$llvm" > "$T/error" 2>&1; then
+  fail "archive accepted a link outside the payload"
+fi
+grep -q 'external or dangling' "$T/error" || fail "missing archive link diagnosis"
+unlink "$stage/include/clang-c/escape.h"
+mv "$stage/lib/x86_64-apple-macos10.9/libc++.a" "$T/target.a"
+if LLVM_LIPO="$T/lipo" sh "$PKG" "$stage" darwin-arm64 "$T/invalid" "$llvm" > "$T/error" 2>&1; then
+  fail "missing target runtime accepted"
+fi
+grep -q 'no libc++.a' "$T/error" || fail "expected missing target runtime diagnosis"
+
 echo "PASS llvm-dev-tarball-test"
