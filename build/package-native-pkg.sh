@@ -30,6 +30,9 @@ UPD_LABEL="$(sh "$SHIPYARD_SCRIPTS/product-name.sh" agent-label "clang${CLANG_LI
 scr="$OUTDIR/pkg-scripts-native"; rm -rf "$scr"
 . "$HERE/clang-manifest-args.sh"
 set -- "$@" --stage "$PKGROOT" --scripts-out "$scr"
+if [ -n "${CLANG22_SPLIT_ROOT:-}" ]; then
+  set -- "$@" --preflight-hook "$HERE/split-preflight.sh"
+fi
 if [ -n "$UPD_APP" ] && [ -d "$UPD_APP" ]; then
   set -- "$@" --updater-app "$UPD_APP"
 else

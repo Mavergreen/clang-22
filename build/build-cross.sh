@@ -49,7 +49,7 @@ rm -rf "$SRC"; tar -xf "$tb" -C "$WORK"
 [ -d "$SRC/llvm" ] || { echo "FATAL: tarball did not unpack to $SRC" >&2; exit 1; }
 # patches/: upstream LLVM fixes this version lacks, each rebased onto it and naming its upstream
 # commit in its header. build-native.sh applies them too, for the tree it may unpack itself.
-sh "$SHIPYARD_SCRIPTS/apply_patches.sh" "$SRC" "$REPO_ROOT/patches" || exit 1
+if [ "$(uname -s)" = Linux ]; then sh "$HERE/apply-shared-patches.sh" "$SRC"; else sh "$SHIPYARD_SCRIPTS/apply_patches.sh" "$SRC" "$REPO_ROOT/patches"; fi || exit 1
 # The one edit besides patches/; "THE BUILTINS ARE x86_64/10.9 ONLY" in step 3 says why.
 mav_pin_builtins_min_ver "$SRC/compiler-rt/cmake/builtin-config-ix.cmake" "$MACOS_MIN" \
   || { echo "FATAL: could not pin the compiler-rt builtins' macOS minimum to $MACOS_MIN" >&2; exit 1; }
@@ -486,12 +486,11 @@ printf '%s\n' \
 sh "$REPO_ROOT/build/write-portable-ld.sh" "$RTREL" "$STAGE/bin/portable-ld"
 printf '\t.linker_option "-lc++abi"\n' \
   | "$BUILD_CC" -target "$TARGET_TRIPLE" -c -x assembler - -o "$RTDIR/cxxabi-autolink.o"
-# platform: clang's Darwin driver and Go's darwin external link ask for strip and lipo by bare name
-#           ($CC --print-prog-name=strip), finding them beside clang before PATH; without these a link
-#           falls back to the CLT's tools, or fails on a box without them. The pkgs keep both names out
-#           of the shared bin/, where they would shadow cctools' or Apple's own strip and lipo.
-ln -sf llvm-strip "$STAGE/bin/strip"
-ln -sf llvm-lipo "$STAGE/bin/lipo"
+if [ "$(uname -s)" = Linux ]; then
+  sh "$HERE/darwin-driver-links.sh" "$STAGE" shared
+else
+  sh "$HERE/darwin-driver-links.sh" "$STAGE" integrated
+fi
 for tool in dsymutil strip lipo; do
   [ -x "$STAGE/bin/$tool" ] || { echo "FATAL: $STAGE/bin/$tool missing" >&2; exit 1; }
   # On Linux the arm64 driver lookup is proved when the staged compiler runs on its target.

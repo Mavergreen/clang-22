@@ -5,12 +5,14 @@ set -eu
 : "${RUNNER_TEMP:?}" "${GITHUB_ENV:?}" "${SHIPYARD_SCRIPTS:?}"
 . "$SHIPYARD_SCRIPTS/mavericks_fetch.sh"
 
-version=22.1.8-mavericks.37
+version="$(cat components/clang22/version)"
 asset="clang22-$version-linux-x86_64.tar.gz"
 archive="$RUNNER_TEMP/$asset"
 trap 'rm -f "$archive"' EXIT
 shipyard_curl "https://github.com/Mavergreen/clang-22/releases/download/$version/$asset" "$archive"
-printf '%s  %s\n' 033b2939df63be33680ce776ff9ed3c94bea770b12bcc4b1f09323d92deb6d26 "$archive" | sha256sum -c -
+read -r digest filename <components/clang22/linux-sha256
+[ "$filename" = "$asset" ] || { echo "bootstrap checksum does not name $asset" >&2; exit 1; }
+printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
 
 root="$RUNNER_TEMP/clang-bootstrap"
 mkdir "$root"
@@ -21,6 +23,7 @@ for tool in clang llvm-nm llvm-otool llvm-lipo; do
 done
 {
   printf 'CLANG22_LINUX_BOOTSTRAP=%s\n' "$prefix"
+  printf 'LLVM_LIPO=%s/bin/llvm-lipo\n' "$prefix"
   printf 'NM=%s/bin/llvm-nm\nOTOOL=%s/bin/llvm-otool\nLIPO=%s/bin/llvm-lipo\n' "$prefix" "$prefix" "$prefix"
   printf 'MAVERICKS_SDK_CACHE=%s/mavericks-sdk\n' "$RUNNER_TEMP"
   printf '%s\n' CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache

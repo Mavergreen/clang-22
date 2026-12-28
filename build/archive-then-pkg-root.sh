@@ -14,6 +14,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/.." && pwd)"
 ST="${1%/}" P="$2" V="$3" A="$4" D="$5" PR="$6"
 T="$ST/usr/local/mavergreen/$P"
 [ -x "$T/bin/clang" ] || { echo "archive-then-pkg-root: no staged toolchain at $T" >&2; exit 1; }
+if [ -n "${CLANG22_SPLIT_ROOT:-}" ]; then
+  exec python3 "$HERE/shared_package.py" darwin "$@"
+fi
 # platform: the staged root must hold the product's tree alone; a previous local run's updater, LaunchAgent
 #           or pkg-only SDKs link would otherwise ride into the archive
 rm -rf "$ST/Library" "$ST/Applications" "$T/SDKs" "$T/mavergreen.plist"
@@ -24,6 +27,7 @@ sh "$SHIPYARD_SCRIPTS/stage_standalone.sh" "$ST" "$P" "$V" "$A" "$archive"
 w="$(mktemp -d "${TMPDIR:-/tmp}/archive-then-pkg.XXXXXX")"; trap 'rm -rf "$w"' EXIT
 ln -s ../sdk10-9/SDKs "$w/SDKs"
 rm -rf "$PR"
+: > "$w/legacy-empty"
 sh "$SHIPYARD_SCRIPTS/stage_pkg_from_archive.sh" --repo "$REPO" --requires sdk10-9 --pkg-only "$w/SDKs=SDKs" \
-  "$archive" "$REPO/packaging/$P.standalone-bundled" "$PR"
+  "$archive" "$w/legacy-empty" "$PR"
 echo "archive-then-pkg-root: $archive, and the pkg's root at $PR"

@@ -20,6 +20,19 @@
     },
     {
       "customType": "regex",
+      "description": "Follow llvm22 releases for the host libraries and tools.",
+      "managerFilePatterns": [
+        "/^components/llvm22/version$/"
+      ],
+      "matchStrings": [
+        "^(?<currentValue>\\S+)\\s*$"
+      ],
+      "depNameTemplate": "Mavergreen/llvm-22",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-mavericks\\.(?<build>\\d+)$"
+    },
+    {
+      "customType": "regex",
       "description": "longboat, CI only: on-mavericks installs it in the 10.9 guest because clang22's preinstall requires it and its sdk10-9. Nothing of it ships, so a bump re-runs CI and releases nothing.",
       "managerFilePatterns": [
         "/^components/longboat/version$/"

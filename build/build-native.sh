@@ -22,7 +22,7 @@ CROSS_STAGE="$WORK/stage$CROSS_PREFIX"
 SRC="$WORK/llvm-project-$LLVM_VERSION.src"
 [ -d "$SRC/llvm" ] || { echo "FATAL: LLVM source missing at $SRC (run build-cross.sh)" >&2; exit 1; }
 # A no-op on the tree build-cross.sh patched; CI's native job unpacks a pristine one, which it patches.
-sh "$SHIPYARD_SCRIPTS/apply_patches.sh" "$SRC" "$REPO_ROOT/patches" || exit 1
+if [ "$(uname -s)" = Linux ]; then sh "$HERE/apply-shared-patches.sh" "$SRC"; else sh "$SHIPYARD_SCRIPTS/apply_patches.sh" "$SRC" "$REPO_ROOT/patches"; fi || exit 1
 
 if [ "$(uname -s)" = Linux ]; then
   BOOTSTRAP="${CLANG22_LINUX_BOOTSTRAP:?set CLANG22_LINUX_BOOTSTRAP to the verified Linux clang22 prefix}"
@@ -168,12 +168,11 @@ cp -R "$CROSS_STAGE/include/recaulk" "$STAGE/include/"
 cp -p "$CROSS_STAGE/libexec/"* "$STAGE/libexec/" 2>/dev/null || true
 install -d "$STAGE/SDKs"
 cp -p "$CROSS_STAGE/bin/portable-ld" "$STAGE/bin/portable-ld"; chmod +x "$STAGE/bin/portable-ld"
-# platform: clang's Darwin driver and Go's darwin external link ask for strip and lipo by bare name
-#           ($CC --print-prog-name=strip), finding them beside clang before PATH; without these a link
-#           falls back to the CLT's tools, or fails on a box without them. The pkgs keep both names out
-#           of the shared bin/, where they would shadow cctools' or Apple's own strip and lipo.
-ln -sf llvm-strip "$STAGE/bin/strip"
-ln -sf llvm-lipo "$STAGE/bin/lipo"
+if [ "$(uname -s)" = Linux ]; then
+  sh "$HERE/darwin-driver-links.sh" "$STAGE" shared
+else
+  sh "$HERE/darwin-driver-links.sh" "$STAGE" integrated
+fi
 # The cross clang.cfg/clang++.cfg are already <CFGDIR>-relative with default target x86_64/10.9 --
 # identical semantics for the native toolchain, where host == target. Copy verbatim.
 cp -p "$CROSS_STAGE/bin/clang.cfg" "$STAGE/bin/clang.cfg"
