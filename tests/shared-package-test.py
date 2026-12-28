@@ -117,6 +117,29 @@ class Packages(unittest.TestCase):
         subprocess.run([top / 'bin/setup-sdk', sdk], check=True, stdout=subprocess.PIPE)
         self.assertEqual((top / self.product / 'SDKs' / sdk.name).resolve(), sdk.resolve())
 
+    def test_wrapper_only_link(self):
+        self.make('x86_64')
+        (self.prefix / 'bin/cc').symlink_to('../../bin/clang')
+        stage = self.root / 'stage'
+        inside = stage / 'usr/local/mavergreen/clang22'
+        inside.parent.mkdir(parents=True)
+        self.prefix.rename(inside)
+        self.command('archive-then-pkg-root.sh', stage, self.product, V, 'x86_64',
+                     self.out, self.root / 'pkg', ok=False)
+        self.assertFalse(list(self.out.glob('*.tar.gz')))
+
+    def test_missing_driver(self):
+        self.make()
+        (self.prefix / 'bin/clang').unlink()
+        self.linux(ok=False)
+
+    def test_wrong_runtime_owner(self):
+        self.make()
+        lib = self.runtime / 'libc++.so.1'
+        lib.unlink()
+        lib.symlink_to('../../../siblings')
+        self.linux(ok=False)
+
     def test_native(self):
         self.darwin('x86_64')
 

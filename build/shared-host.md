@@ -69,4 +69,18 @@ on the signed .52 update path are automatic provisioning of missing products, in
 preservation of the old compiler throughout installation, and automatic rollback. A direct package
 with only the SDK installed fails preflight. Require a transition that supplies the prerequisites
 and demonstrates recovery in a disposable guest before changing either feed. Verify public archive
-equivalence for the nested layout, the Linux system install path, and the real Apple Silicon build too.
+equivalence for the nested layout, the production Linux release and the real Apple Silicon build too.
+
+### Linux installation rehearsal
+
+On pet, a private file release paired the clean split host build with llvm22 .5 and libcxx22
+.52. The compiler carried a trial .52 identity for this rehearsal. The root already contained
+the Mavericks SDK. With Shipyard f969c762's installer logic, running
+`sh scripts/install-products.sh --root "$ROOT" clang22@22.1.8-mavericks.52` twice installed
+the dependencies in order and kept them on the second pass. With `bin` set to the installed
+clang22/bin, `"$bin/clang" --no-default-config -print-target-triple` printed
+`x86_64-apple-macos10.9` on both passes. Compiling a C main and running
+`"$bin/llvm-nm" clean` and `"$bin/llvm-nm" warm` showed `0000000100000740 T _main`.
+`HOST_CC=/usr/bin/cc sh tests/shared-host-test.sh linux "$ROOT/usr/local/mavergreen"`
+passed the tool and libLTO probes and reported `PASS: clang version 22.1.8` from the client.
+This used a disposable prefix without sudo. Privileged installation remains UNVERIFIED.

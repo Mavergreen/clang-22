@@ -64,9 +64,18 @@ class Siblings:
             runtime /= TRIPLE
         libs = [llvm / 'lib' / ('libLLVM.so' if linux else 'libLLVM.dylib')]
         libs += [runtime / (lib + ('.so.1' if linux else '.1.dylib')) for lib in ('libc++', 'libc++abi')]
+        for owner in (llvm, runtime):
+            if owner.resolve(strict=True) != owner:
+                raise ValueError(f'unexpected sibling directory link: {owner}')
         for lib in libs:
-            if not lib.is_file() or not lib.stat().st_size:
+            if (not lib.is_file() or not lib.stat().st_size or
+                    not lib.resolve().is_relative_to(lib.parent)):
                 raise ValueError(f'missing runtime library {lib}')
+        for tool in ('clang', 'clang++', 'ld64.lld'):
+            path = prefix / 'bin' / tool
+            if (not path.is_file() or not path.stat().st_size or not os.access(path, os.X_OK)
+                    or not path.resolve().is_relative_to(prefix.resolve())):
+                raise ValueError(f'missing or invalid compiler tool {path}')
         links = {}
         for folder in ('bin', 'lib', 'include'):
             parent = prefix / folder
@@ -156,9 +165,16 @@ def darwin(stage, product, version, arch, dist, pkgroot):
         derived = work / 'pkg'
         subprocess.run(['sh', scripts / 'stage_pkg_from_archive.sh', '--repo', repo, *args,
                         archive, bundled, derived], check=True)
-        payload = derived / relative / product
+        # Remove the standalone wrapper before checking links for the installed layout.
+        payload = work / 'installed' / product
+        payload.parent.mkdir()
+        (derived / relative / product).rename(payload)
+        links = siblings.links(payload, False)
+        for path in payload.rglob('*'):
+            if path.is_symlink() and path.relative_to(payload).as_posix() not in links:
+                if os.path.isabs(os.readlink(path)) or not path.resolve(strict=True).is_relative_to(payload.resolve()):
+                    raise ValueError(f'link outside installed compiler: {path}')
         (payload / 'SDKs').symlink_to('../sdk10-9/SDKs')
-        siblings.links(payload, False)
         siblings.write_pins(out)
         (target / relative).parent.mkdir(parents=True)
         shutil.move(payload, target / relative)
