@@ -30,14 +30,15 @@ def identity():
                 patches={p.name: digest(p) for p in sorted((root/'patches').glob('*.patch'))})
 
 
-def inventory(root):
+def inventory(root, *, sibling_links=None):
     result = []
     for p in sorted(root.rglob('*')):
         name = p.relative_to(root).as_posix()
         mode = p.lstat().st_mode
         if stat.S_ISLNK(mode):
             target = os.readlink(p)
-            if Path(target).is_absolute() or not p.resolve().is_relative_to(root.resolve()) or not p.exists():
+            if (sibling_links or {}).get(name) != target and (
+                    Path(target).is_absolute() or not p.resolve().is_relative_to(root.resolve()) or not p.exists()):
                 raise ValueError(f'unsafe or dangling symlink: {name} -> {target}')
             result.append(dict(path=name, kind='link', target=target))
         elif stat.S_ISREG(mode):

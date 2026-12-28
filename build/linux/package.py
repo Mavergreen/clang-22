@@ -3,6 +3,7 @@
 """Package the portable compiler without its locally configured Apple SDK."""
 import gzip
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -35,11 +36,19 @@ def package(prefix, dist):
         root = Path(temporary)
         tree = root/'opt/mavergreen/clang22'
         shutil.copytree(prefix, tree, symlinks=True, ignore=lambda directory, names: ['SDKs'] if Path(directory)==prefix else [])
-        records = inventory(tree)
+        siblings = None
+        if os.environ.get('CLANG22_SPLIT_ROOT'):
+            from shared_package import Siblings, manifest
+            siblings = Siblings(version)
+            if manifest(tree, 'clang22', version).get('requires') != siblings.requires:
+                raise ValueError('Linux manifest and sibling pins disagree')
+        records = inventory(tree, sibling_links=siblings.links(tree, True) if siblings else None)
         manifest = root/(name+'.manifest.json')
         manifest.write_text(json.dumps(dict(identity=identity,files=records), sort_keys=True, indent=2)+'\n')
         archive = root/(name+'.tar.gz')
         write_archive(root, tree, archive)
+        if siblings:
+            siblings.write_pins(dist)
         archive.replace(dist/archive.name)
         manifest.replace(dist/manifest.name)
     print(dist/(name+'.tar.gz'))
