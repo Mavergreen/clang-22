@@ -49,11 +49,11 @@ class Layout(unittest.TestCase):
         self.assertEqual(result.returncode == 0, success, result.stderr)
         return result.stderr
 
-    def run_install(self, **environment):
+    def run_install(self, host="arm64", **environment):
         env = dict(os.environ, DESTDIR="", PATH=f"{self.root}:{os.environ['PATH']}")
         env.update(environment)
         return subprocess.run(["bash", ROOT / "build/build-shared-host.sh", "install",
-                               "arm64", self.root / "src", self.root / "build",
+                               host, self.root / "src", self.root / "build",
                                self.root / "bootstrap", self.root, "2"],
                               capture_output=True, text=True, env=env)
 
@@ -62,20 +62,23 @@ class Layout(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("DESTDIR", result.stderr)
 
-    def prepare_install(self, targets="AArch64;X86"):
-        config = self.llvm / "lib/cmake/llvm"
+    def prepare_install(self, targets="AArch64;X86", host="arm64"):
+        config = (self.llvm / TRIPLE if host == "linux" else self.llvm) / "lib/cmake/llvm"
         config.mkdir(parents=True)
         (config / "LLVMConfig.cmake").write_text(
             "set(LLVM_LINK_LLVM_DYLIB ON)\nset(LLVM_ENABLE_ASSERTIONS OFF)\n"
             f"set(LLVM_TARGETS_TO_BUILD {targets})\n")
         for project in ("clang", "lld"):
-            tree = self.root / "build" / f"arm64-{project}"
+            tree = self.root / "build" / f"{host}-{project}"
             tree.mkdir(parents=True)
             cache = tree / "CMakeCache.txt"
             arch = "arm64" if project == "clang" else "x86_64"
             cache.write_text(f"CMAKE_HOME_DIRECTORY:INTERNAL={self.root}/src/{project}\n"
                              f"LLVM_DIR:PATH={config}\n"
                              f"CMAKE_C_COMPILER:STRING={self.root}/bootstrap/bin/clang\n"
+                             f"CMAKE_CXX_COMPILER:STRING={self.root}/bootstrap/bin/clang++\n"
+                             f"CMAKE_C_COMPILER_TARGET:STRING={TRIPLE}\n"
+                             f"CMAKE_CXX_COMPILER_TARGET:STRING={TRIPLE}\n"
                              f"CMAKE_OSX_ARCHITECTURES:STRING={arch}\n")
         (self.root / "clang22-cross").rename(self.root / "old")
         stub = self.root / "shipyard-cmake"
@@ -87,6 +90,24 @@ mkdir -p "$DESTDIR$4/bin" "$DESTDIR$4/lib" "$DESTDIR$4/include"
 """)
         stub.chmod(0o755)
         return cache
+
+    def test_stale_cxx_compiler(self):
+        cache = self.prepare_install()
+        cache.write_text(cache.read_text().replace("STRING=x86_64", "STRING=arm64")
+                         .replace("bin/clang++", "bin/old-clang++"))
+        self.assertIn("CMAKE_CXX_COMPILER=", self.run_install().stderr)
+
+    def test_stale_linux_cxx_target(self):
+        cache = self.prepare_install(host="linux")
+        cache.write_text(cache.read_text().replace(f"CXX_COMPILER_TARGET:STRING={TRIPLE}",
+                                                   "CXX_COMPILER_TARGET:STRING=arm64-apple-macos11"))
+        self.assertIn("CMAKE_CXX_COMPILER_TARGET=", self.run_install("linux").stderr)
+
+    def test_darwin_alias_to_linux_tool(self):
+        alias = self.llvm / "bin/llvm-lipo"
+        alias.unlink()
+        alias.symlink_to(f"../{TRIPLE}/bin/llvm-lipo")
+        self.assertIn("llvm-lipo", self.stage("arm64", False))
 
     def test_missing_backend(self):
         cache = self.prepare_install("X86")

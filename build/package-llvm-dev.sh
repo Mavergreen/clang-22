@@ -36,6 +36,11 @@ nllvm=0; nclang=0; nlld=0
 # symlink from clang22 into a standalone development archive.
 split=no
 if [ "$#" = 4 ]; then split=yes; fi
+if [ "$split" = yes ] && [ "$OS" = linux ] &&
+   [ "$(basename "$(cd "$LLVM_PREFIX" && pwd -P)")" != x86_64-unknown-linux-gnu ]; then
+  echo "package-llvm-dev: use the x86_64-unknown-linux-gnu LLVM prefix on Linux" >&2
+  exit 1
+fi
 copy_llvm() {
   if [ "$split" = yes ] && [ "$OS" = darwin ]; then
     "${LLVM_LIPO:-llvm-lipo}" "$1" -thin "$ARCH" -output "$2"
@@ -85,8 +90,15 @@ TARGETS="$(sed -n 's/^set(LLVM_TARGETS_TO_BUILD \(.*\))[[:space:]]*$/\1/p' "$LLV
 [ -n "$TARGETS" ] || { echo "package-llvm-dev: no set(LLVM_TARGETS_TO_BUILD ...) in $LLVM_PREFIX/lib/cmake/llvm/LLVMConfig.cmake" >&2; exit 1; }
 
 if [ "$PLATFORM" = darwin-arm64 ]; then
-  RT="$(find "$STAGE/lib" -name 'libc++.a' -print | LC_ALL=C sort | head -1)"
+  archives="$(find "$STAGE/lib" -name 'libc++.a' -print | LC_ALL=C sort)"
+  RT="$(printf '%s\n' "$archives" | head -1)"
   [ -n "$RT" ] || { echo "package-llvm-dev: no libc++.a under $STAGE/lib -- did the runtimes build run?" >&2; exit 1; }
+  if [ "$split" = yes ]; then
+    if [ "$RT" != "$archives" ] || [ "$("${LLVM_LIPO:-llvm-lipo}" -archs "$RT" | awk '{$1=$1; print}')" != x86_64 ]; then
+      echo "package-llvm-dev: expected exactly one x86_64 libc++.a under $STAGE/lib" >&2
+      exit 1
+    fi
+  fi
   [ -d "$STAGE/include/c++/v1" ] || { echo "package-llvm-dev: no libc++ headers at $STAGE/include/c++/v1" >&2; exit 1; }
   mkdir -p "$D/lib/x86_64-apple-darwin" "$D/include/c++"
   cp -P "$RT" "$D/lib/x86_64-apple-darwin/libc++.a"

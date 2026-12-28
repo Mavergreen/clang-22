@@ -64,7 +64,8 @@ def stage(root, host):
     pending = {}
     for path, source in entries.items():
         owner = root / "libcxx22" if path.name.startswith("libc++") else llvm
-        if owner.resolve() not in source.resolve().parents:
+        parents = source.resolve().parents
+        if owner.resolve() not in parents or (host != "linux" and (llvm / LINUX).resolve() in parents):
             raise SystemExit(f"entry outside {owner}: {source}")
         if not source.exists() or (path.parent.name == "bin" and
                                    (not source.is_file() or not os.access(source, os.X_OK))):

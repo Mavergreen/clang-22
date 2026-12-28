@@ -98,8 +98,10 @@ for project in clang lld; do
     check_cache CMAKE_HOME_DIRECTORY "$src/$project"
     check_cache LLVM_DIR "$config"
     check_cache CMAKE_C_COMPILER "$bin/clang"
+    check_cache CMAKE_CXX_COMPILER "$bin/clang++"
     if [ "$host" = linux ]; then
       check_cache CMAKE_C_COMPILER_TARGET "$triple"
+      check_cache CMAKE_CXX_COMPILER_TARGET "$triple"
     else
       check_cache CMAKE_OSX_ARCHITECTURES "$host"
     fi

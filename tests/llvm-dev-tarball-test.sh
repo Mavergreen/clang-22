@@ -125,13 +125,26 @@ done
 cat > "$T/lipo" <<'LIPO'
 #!/bin/sh
 set -eu
+if [ "$1" = -archs ]; then
+  case "$2" in */arm64-apple-darwin/*) echo arm64 ;; *) echo x86_64 ;; esac
+  exit 0
+fi
 [ "$2" = -thin ] && [ "$3" = arm64 ] && [ "$4" = -output ] || exit 1
 cp "$1" "$5"
 echo "$3" >> "$5"
 LIPO
 chmod +x "$T/lipo"
+linux=$llvm/x86_64-unknown-linux-gnu
+mkdir "$linux"
+cp -R "$llvm/bin" "$llvm/lib" "$llvm/include" "$linux/"
+if sh "$PKG" "$stage" linux-x86_64 "$T/invalid" "$llvm" > "$T/error" 2>&1; then
+  fail "accepted Darwin LLVM in Linux archive"
+fi
+grep -q x86_64-unknown-linux-gnu "$T/error" || fail "expected Linux prefix diagnosis"
 for platform in linux-x86_64 darwin-arm64; do
-  LLVM_LIPO="$T/lipo" sh "$PKG" "$stage" "$platform" "$T/out" "$llvm" >/dev/null
+  prefix=$llvm
+  if [ "$platform" = linux-x86_64 ]; then prefix=$linux; fi
+  LLVM_LIPO="$T/lipo" sh "$PKG" "$stage" "$platform" "$T/out" "$prefix" >/dev/null
   mkdir "$T/$platform"
   tar xzf "$T/out/llvm22-dev-$FULL-$platform.tar.gz" -C "$T/$platform"
   tree=$T/$platform/llvm22-dev
@@ -147,7 +160,7 @@ for lib in libc++ libc++abi; do
   [ -f "$T/linux-x86_64/llvm22-dev/lib/$lib.so.1" ] || fail "missing Linux $lib"
 done
 ln -s "$llvm/include/llvm-c/Core.h" "$stage/include/clang-c/escape.h"
-if sh "$PKG" "$stage" linux-x86_64 "$T/invalid" "$llvm" > "$T/error" 2>&1; then
+if sh "$PKG" "$stage" linux-x86_64 "$T/invalid" "$linux" > "$T/error" 2>&1; then
   fail "archive accepted a link outside the payload"
 fi
 grep -q 'external or dangling' "$T/error" || fail "missing archive link diagnosis"
@@ -157,5 +170,15 @@ if LLVM_LIPO="$T/lipo" sh "$PKG" "$stage" darwin-arm64 "$T/invalid" "$llvm" > "$
   fail "missing target runtime accepted"
 fi
 grep -q 'no libc++.a' "$T/error" || fail "expected missing target runtime diagnosis"
+
+mkdir "$stage/lib/arm64-apple-darwin"
+cp "$T/target.a" "$stage/lib/arm64-apple-darwin/libc++.a"
+for problem in wrong-arch ambiguous; do
+  if LLVM_LIPO="$T/lipo" sh "$PKG" "$stage" darwin-arm64 "$T/invalid" "$llvm" > "$T/error" 2>&1; then
+    fail "accepted $problem target libc++.a"
+  fi
+  grep -q 'one x86_64 libc++.a' "$T/error" || fail "expected target architecture diagnosis"
+  cp "$T/target.a" "$stage/lib/x86_64-apple-macos10.9/libc++.a"
+done
 
 echo "PASS llvm-dev-tarball-test"
