@@ -86,6 +86,13 @@ class Packages(unittest.TestCase):
 
     def darwin(self, arch):
         self.make(arch)
+        for name in ('strip', 'lipo'):
+            dest = self.llvm / 'bin' / ('llvm-' + name)
+            if not dest.exists():
+                shutil.copy2(self.llvm / 'bin/llvm-nm', dest)
+                (self.prefix / 'bin' / dest.name).symlink_to('../../llvm22/bin/' + dest.name)
+            (self.prefix / 'bin' / name).symlink_to('../../llvm22/bin/' + dest.name)
+        self.command('darwin-driver-links.sh', self.prefix, 'shared')
         stage = self.root / 'stage'
         inside = Path('usr/local/mavergreen') / self.product
         (stage / inside).parent.mkdir(parents=True)
@@ -93,6 +100,8 @@ class Packages(unittest.TestCase):
         pkg = self.root / 'pkg'
         self.command('archive-then-pkg-root.sh', stage, self.product, V, arch, self.out, pkg)
         compiler = pkg / inside
+        for name in ('strip', 'lipo'):
+            self.assertEqual(os.readlink(compiler / 'bin' / name), '../../llvm22/bin/llvm-' + name)
         self.assertEqual(os.readlink(compiler / 'SDKs'), '../sdk10-9/SDKs')
         self.assertFalse((compiler.parent / 'llvm22').exists())
         self.assertFalse((compiler.parent / 'libcxx22').exists())
