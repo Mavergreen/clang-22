@@ -22,13 +22,18 @@ def split_libraries(root):
     clang = root / 'clang22/lib'
     llvm = root / 'llvm22' / TRIPLE / 'lib'
     cxx = root / 'libcxx22/lib' / TRIPLE
-    providers = {'libLLVM.so.22.1': llvm, 'libclang-cpp.so.22.1': clang,
+    providers = {'libLLVM.so.22.1': llvm, 'libLTO.so': llvm, 'libclang-cpp.so.22.1': clang,
                  'libc++.so.1': cxx, 'libc++abi.so.1': cxx}
     for name, directory in providers.items():
         path = directory / name
         if (not path.is_file() or directory.resolve() != directory or
                 path.resolve().parent != directory or not elf(path)):
             raise ValueError(f'missing or invalid ELF provider {path}')
+        # libLTO may be loaded through clang22/lib. Its SONAME links belong there too.
+        if directory != clang:
+            link = clang / name
+            if not link.is_symlink() or os.readlink(link) != os.path.relpath(path, clang):
+                raise ValueError(f'missing or wrong library forwarder {link}')
     for directory in set(providers.values()):
         for name in SYSTEM | {'libgcc_s.so.1'}:
             if (directory / name).exists():
@@ -42,7 +47,7 @@ def check_split(path, needed, paths, providers):
     for entry in paths:
         if entry != '$ORIGIN' and not entry.startswith('$ORIGIN/'):
             raise ValueError(f'{path}: non-relocatable runtime path {entry}')
-        directory = Path(str(path.parent) + entry[len('$ORIGIN'):]).resolve()
+        directory = Path(str(path.parent) + entry[len('$ORIGIN'):]).resolve(strict=True)
         if directory not in providers.values():
             raise ValueError(f'{path}: unexpected runtime directory {entry}')
         search.append(directory)

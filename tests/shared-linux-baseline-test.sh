@@ -19,6 +19,9 @@ cc -shared -fPIC value.c -Wl,-soname,"$so" -o "$llvm/$so"
 cc -shared -fPIC value.c -Wl,-soname,libc++.so.1 -o "$runtime/libc++.so.1"
 cc -shared -fPIC value.c -Wl,-soname,libc++abi.so.1 -o "$runtime/libc++abi.so.1"
 cc -shared -fPIC value.c -Wl,-soname,libclang-cpp.so.22.1 -o clang22/lib/libclang-cpp.so.22.1
+cc -shared -fPIC value.c -Wl,-soname,libLTO.so -o "$llvm/libLTO.so"
+for lib in "$so" libLTO.so; do ln -s "../../$llvm/$lib" "clang22/lib/$lib"; done
+for lib in libc++.so.1 libc++abi.so.1; do ln -s "../../$runtime/$lib" "clang22/lib/$lib"; done
 link() { cc main.c "$llvm/$so" -Wl,-rpath,"$1" -o clang22/bin/clang; }
 reject() {
   if sh "$audit" --siblings "$PWD" > out 2>&1; then echo "FAIL: accepted $1"; exit 1; fi
@@ -36,12 +39,17 @@ ln -s ../../tool clang22/bin/clang
 reject 'driver outside audit' 'clang driver'
 unlink clang22/bin/clang
 mv tool clang22/bin/clang
-link '$ORIGIN/../lib'
+link '$ORIGIN/missing/../../../llvm22/'"$t"'/lib'
+reject 'missing component in search path' 'missing'
+link '$ORIGIN/../../libcxx22/lib/'"$t"
 reject 'unreachable library' "$so"
 link "$paths"
+unlink "clang22/lib/$so"
+reject 'missing libLTO forwarder' "$so"
 cp "$llvm/$so" "clang22/lib/$so"
 reject 'shadow copy' "$so"
 mv "clang22/lib/$so" spare
+ln -s "../../$llvm/$so" "clang22/lib/$so"
 mv "$llvm/$so" actual
 ln -s ../../../actual "$llvm/$so"
 reject 'escaped provider' "$so"
