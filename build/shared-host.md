@@ -30,3 +30,43 @@ For a separate LLVM prefix, call `sh build/package-llvm-dev.sh STAGE PLATFORM OU
 - Keep target libc++.a and compiler-rt separate from the host dynamic libraries. On Mavericks, `DYLD_PRINT_LIBRARIES=1 clang --version` in a trial with the target dylib in clang22/lib loaded clang22/bin/../lib/libc++.1.dylib. The host must use the sibling libcxx22. Do not overlay the full dynamic target stage.
 - Validate Apple Silicon execution, self-build, plugins, exception and weak binding tests, stock Mavericks startup and complete download sizes. The experimental LLVM relink requires an ABI decision.
 - Before connecting the release workflow, break the bootstrap release cycle in llvm-22, teach shipyard to fetch verified siblings, and exercise standalone extraction, upgrades from .52, interrupted installs and rollback with the real updater.
+
+## Rehearsing split release packages
+
+Keep the release workflow on the existing path until the signed upgrade and compatibility checks pass.
+The packaging commands accept an optional `CLANG22_SPLIT_ROOT` for a private rehearsal.
+
+1. Stage the exact verified `llvm22` and candidate `libcxx22` product trees under that directory, including
+   their manifests. Check the artifact hashes and architectures before staging. Use the Linux host
+   archives for Linux and the Darwin products for each Mac. Use the normal installed product layout,
+   without a second bundled runtime inside LLVM.
+2. Write one line in `$CLANG22_SPLIT_ROOT/siblings` with the candidate clang version, tested LLVM
+   version and candidate runtime version, separated by spaces. The first and last must match the
+   compiler release. All three need the same LLVM upstream. Keep the version file and both Mac
+   package roots private to this build. Use a fresh work directory for each run.
+3. Assemble the compiler with the matching forwarders, configs, target runtimes and notices.
+   Export `CLANG22_SPLIT_ROOT` for both manifest generation and packaging. Use
+   `build/package-native-pkg.sh` and `build/package-cross-pkg.sh` for Darwin. Use
+   `build/render-linux-manifest.sh PREFIX` then `build/package-linux.sh PREFIX DIST` on Linux.
+   The distribution directory gets a `siblings` file for Shipyard's split fetcher. Supply the
+   same pin set to every host build. Verify the outputs agree before collecting them.
+4. On Darwin, extract the standalone archive and run its top-level `bin/setup-sdk` with the local
+   10.9 SDK. Keep the compiler, llvm22 and libcxx22 directories together. The package contains
+   the compiler only and requires the installed SDK, libcxx22 and llvm22. Linux's product archive
+   uses Shipyard's split extraction mode. A version-only consumer needs the original unsplit archive.
+
+### Upgrade boundary
+
+Run `python3 tests/shared-package-test.py` and `sh tests/shared-upgrade-test.sh` with
+`SHIPYARD_SCRIPTS` set. In the latter fixture, Shipyard's `install-products.sh --dry-run` kept
+the SDK and ordered libcxx22, llvm22, then clang22. It kept newer installed siblings. The generated
+preinstall refused missing dependencies and an incomplete LLVM library before removing the old
+compiler. After a successful preinstall, the old prefix was absent. The test restored its own
+backup and retried the payload extraction.
+
+The resolver and installer-script checks do not establish Sparkle upgrade behavior. **UNVERIFIED**
+on the signed .52 update path are automatic provisioning of missing products, interruption recovery,
+preservation of the old compiler throughout installation, and automatic rollback. A direct package
+with only the SDK installed fails preflight. Require a transition that supplies the prerequisites
+and demonstrates recovery in a disposable guest before changing either feed. Verify public archive
+equivalence for the nested layout, the Linux system install path, and the real Apple Silicon build too.

@@ -33,6 +33,9 @@ set -- --stage "$PKGROOT" --product "clang${CLANG_LINE}-cross" --name "Clang ${C
   --exclude "bin/clang-${CLANG_LINE}" --exclude bin/clang.cfg --exclude bin/clang++.cfg --exclude bin/portable-ld --exclude bin/strip --exclude bin/lipo --exclude bin/setup-sdk \
   --requires sdk10-9 --scripts-out "$scr"
 . "$HERE/clang-sibling-args.sh"
+if [ -n "${CLANG22_SPLIT_ROOT:-}" ]; then
+  set -- "$@" --preflight-hook "$HERE/split-preflight.sh"
+fi
 if [ -n "$UPD_APP" ] && [ -d "$UPD_APP" ]; then
   set -- "$@" --updater-app "$UPD_APP"
 else
