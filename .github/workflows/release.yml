@@ -809,15 +809,37 @@ jobs:
             sh previous/install.sh || exit 1
             old=/usr/local/mavergreen/clang22/bin/clang
             "$old" --version
+            link=/usr/local/mavergreen/bin/clang++-22
+            "$link" --version
             before="$(shasum -a 256 "$old")"
+            sh deps/install.sh || exit 1
+            sudo installer -pkg dist/libcxx*.pkg -target /
+            saved="$(sudo mktemp -d /usr/local/mavergreen/recovery.XXXXXX)"
+            # Withhold just LLVM after installing its verified dependency closure.
+            sudo mv /usr/local/mavergreen/llvm22 "$saved/"
             if sudo installer -pkg dist/*native*.pkg -target /; then
               echo "Installed without the required LLVM" >&2
               exit 1
             fi
             [ "$before" = "$(shasum -a 256 "$old")" ]
             "$old" --version
-            sh deps/install.sh || exit 1
-            for p in dist/libcxx*.pkg dist/*native*.pkg; do sudo installer -pkg "$p" -target /; done
+            "$link" --version
+            sudo mv "$saved/llvm22" /usr/local/mavergreen/
+            # Simulate interruption after preinstall unlinks the old prefix. Recover
+            # using the verified previous installer, then retry the upgrade below.
+            sudo /usr/local/bin/mavergreen --root / unlink clang22
+            [ ! -L "$link" ]
+            sudo mv /usr/local/mavergreen/clang22 "$saved/"
+            sudo mv "/Library/Application Support/Mavergreen/clang22-updater.app" "$saved/"
+            [ ! -e "$old" ]
+            sudo installer -pkg previous/*native*.pkg -target /
+            [ "$before" = "$(shasum -a 256 "$old")" ]
+            "$old" --version
+            "$link" --version
+            test -x "/Library/Application Support/Mavergreen/clang22-updater.app/Contents/MacOS/clang22-updater"
+            echo "PASS: restored the previous compiler from its package"
+            sudo installer -pkg dist/*native*.pkg -target /
+            "$link" --version
             for id in dev.mavergreen.clang.clang22 dev.mavergreen.clang.libcxx22; do
               receipt="$(pkgutil --pkg-info "$id")"
               printf '%s\n' "$receipt"
