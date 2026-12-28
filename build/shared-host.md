@@ -84,3 +84,51 @@ clang22/bin, `"$bin/clang" --no-default-config -print-target-triple` printed
 `HOST_CC=/usr/bin/cc sh tests/shared-host-test.sh linux "$ROOT/usr/local/mavergreen"`
 passed the tool and libLTO probes and reported `PASS: clang version 22.1.8` from the client.
 This used a disposable prefix without sudo. Privileged installation remains UNVERIFIED.
+
+### Qualify Linux builds on glibc 2.35
+
+Run the Linux build in the locked image from `build/linux/Dockerfile`. For a private
+rehearsal, prepare a disposable repository copy with Shipyard's `stage-apt-debs.sh`
+as in the Linux release job. Use that image for the build and for execution after
+installation. Keep the verified sources, compiler, Shipyard and both dependencies
+read-only. The build and staging directories need to be writable.
+
+Inside the image, mount the repository at `/trial`, patched source at `/src`,
+bootstrap at `/bootstrap`, Shipyard at `/prefix/shipyard` and fresh work at `/job`.
+Mount the products at `/job/root/llvm22` and `/job/root/libcxx22`. With the image
+run scheduled through big-job, run these commands inside it.
+
+```sh
+set -eu
+cmp /tmp/actual.lock /trial/build/linux/packages.lock
+getconf GNU_LIBC_VERSION
+export PATH=/prefix/shipyard/bin:$PATH
+bash /trial/build/build-shared-host.sh build linux /src /job/obj /bootstrap /job/root 8
+sh /trial/build/verify-linux-host.sh --siblings /job/root
+```
+
+Use the same CPU count for the scheduler and the build. After composing the target
+files, packaging and installing, mount the installed product parent read-only at
+`/relocated` and repeat the audit there. Run `tests/shared-host-test.sh linux /relocated`
+with `HOST_CC` pointing to a native C compiler. The single-prefix audit remains the
+gate for monolithic packages. The sibling audit checks all three host trees and
+their relative library paths, including the forwarded SONAMEs. It allows the system
+`libgcc_s.so.1` used by the trial. Confirm that dependency is acceptable for supported
+Linux hosts before enabling release builds.
+
+On pet, `readelf -Ws libclang-cpp.so.22.1` on the initial host build showed
+`__isoc23_strtol@GLIBC_2.38` and `__isoc23_strtoul@GLIBC_2.38`. That build's
+`clang --version` failed in the locked container with `GLIBC_2.38` missing.
+The commands above with the cached clang22-linux-build image passed the lock
+comparison, printed `glibc 2.35` and reported
+`PASS: 104 sibling x86_64 ELF files, glibc <=2.35` on the fresh build.
+
+The same audit passed all 104 files again after two private `install-products.sh`
+runs and relocation. This rehearsal used the previous trial's target files, SDK and
+.52 identity. In the image, the native C wrapper invoked the installed clang with
+`--no-default-config --target=x86_64-unknown-linux-gnu -fuse-ld=lld -rtlib=libgcc`.
+The host test reported that all required tools execute, libLTO matches its header and
+the client prints `clang version 22.1.8`. The compile-only step warned about the
+wrapper's two unused link flags. A native C main exited zero. The default clang
+and clang++ linked C and C++ Mach-O programs. `llvm-otool -l apple` reported
+`LC_VERSION_MIN_MACOSX` version 10.9 and SDK 10.9 for the C program.
