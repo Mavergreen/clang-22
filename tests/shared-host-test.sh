@@ -2,6 +2,11 @@
 # platform: host-agnostic
 # usage: shared-host-test.sh HOST ROOT -- run on the matching host after staging
 set -eu
+if [ "$#" = 0 ]; then
+  here=$(cd "$(dirname "$0")" && pwd)
+  python3 "$here/shared-llvm-test.py"
+  exec python3 "$here/shared-package-test.py"
+fi
 [ $# = 2 ] || { echo "usage: $0 linux|arm64|x86_64 ROOT" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$2" && pwd)

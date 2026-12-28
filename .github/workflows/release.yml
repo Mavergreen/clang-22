@@ -553,7 +553,7 @@ jobs:
           sh "$SHIPYARD_SCRIPTS/fetch_product_tar.sh" llvm22 "$(cat components/llvm22/version)" "$root/llvm22"
           tar xzf inputs/libcxx22-*-linux-x86_64.tar.gz -C "$RUNNER_TEMP/current compiler"
           sh build/verify-linux-host.sh --siblings "$root"
-          sh build/probe-linux-tools.sh "$TC"
+          HOST_CC=cc sh tests/shared-host-test.sh linux "$root"
           "$TC/bin/setup-sdk" "$(sh "$SHIPYARD_SCRIPTS/fetch_sdk.sh")"
           export NM="$TC/bin/llvm-nm" LIPO="$TC/bin/llvm-lipo" OTOOL="$TC/bin/llvm-otool" STRINGS="$TC/bin/llvm-strings"
           sh tests/smoke-target.sh
@@ -786,9 +786,11 @@ jobs:
           printf '%s\n' "$BUILD_VERSION" > VERSION
           git log -1 --format=%ct > .source-date-epoch
           cp -R "$SHIPYARD_SCRIPTS" .shipyard-scripts
+          previous="$(cat components/clang22/version)"
+          sh "$SHIPYARD_SCRIPTS/install-products.sh" --fetch-to previous \
+            --pin "longboat@$(cat components/longboat/version)" "clang22@$previous"
           sh "$SHIPYARD_SCRIPTS/install-products.sh" --fetch-to deps \
-            --pin "libcxx22@$(cat components/clang22/version)" \
-            "longboat@$(cat components/longboat/version)" "llvm22@$(cat components/llvm22/version)"
+            --pin "libcxx22@$previous" "llvm22@$(cat components/llvm22/version)"
           ls dist deps
       - name: Install clang22 and libcxx22 on Mac OS X 10.9 and run the C++ ABI and linker tests there
         uses: Mavergreen/mavericks-vm@v1
@@ -804,8 +806,17 @@ jobs:
             for id in dev.mavergreen.clang.clang22 dev.mavergreen.clang.libcxx22; do
               if pkgutil --pkg-info "$id" >/dev/null 2>&1; then echo "Existing receipt: $id" >&2; exit 1; fi
             done
+            sh previous/install.sh || exit 1
+            old=/usr/local/mavergreen/clang22/bin/clang
+            "$old" --version
+            before="$(shasum -a 256 "$old")"
+            if sudo installer -pkg dist/*native*.pkg -target /; then
+              echo "Installed without the required LLVM" >&2
+              exit 1
+            fi
+            [ "$before" = "$(shasum -a 256 "$old")" ]
+            "$old" --version
             sh deps/install.sh || exit 1
-            sudo /usr/local/mavergreen/longboat/bin/longboat sdk install 10.9
             for p in dist/libcxx*.pkg dist/*native*.pkg; do sudo installer -pkg "$p" -target /; done
             for id in dev.mavergreen.clang.clang22 dev.mavergreen.clang.libcxx22; do
               receipt="$(pkgutil --pkg-info "$id")"
@@ -817,6 +828,7 @@ jobs:
             I=/usr/local/mavergreen
             # No Command Line Tools here, so otool, nm, lipo and strings are stubs: the tests take
             # clang22's, which give the same answers (as the compat guard documents).
+            [ "$("$I/clang22/bin/clang" --no-default-config -print-target-triple)" = x86_64-apple-macos10.9 ]
             export NM=$I/clang22/bin/llvm-nm OTOOL=$I/clang22/bin/llvm-otool LIPO=$I/clang22/bin/llvm-lipo STRINGS=$I/clang22/bin/llvm-strings
             [ "$(cd "$I/clang22/SDKs/MacOSX10.9.sdk" && pwd -P)" = "$I/sdk10-9/SDKs/MacOSX10.9.sdk" ]
             must env TC=$I/clang22 REQUIRE_DARWIN_EXECUTION=1 sh tests/smoke-native.sh

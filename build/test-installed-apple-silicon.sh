@@ -16,6 +16,7 @@ sudo -n installer -pkg "dist/libcxx22-$version.pkg" -target /
 sudo -n installer -pkg "deps/llvm22-$(cat components/llvm22/version).pkg" -target /
 sudo -n installer -pkg "dist/mavericks-clang-22-cross-$version.pkg" -target /
 pkgutil --pkg-info "$id"
+[ "$(/usr/local/mavergreen/clang22-cross/bin/clang --no-default-config -print-target-triple)" = x86_64-apple-macos10.9 ]
 [ "$(pkgutil --pkg-info "$id" | sed -n 's/^version: //p')" = "$version" ]
 export TC=/usr/local/mavergreen/clang22-cross
 export OTOOL="$TC/bin/llvm-otool" NM="$TC/bin/llvm-nm" LIPO="$TC/bin/llvm-lipo"

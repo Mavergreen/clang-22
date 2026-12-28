@@ -70,7 +70,8 @@ configure() {
       link="$flags -fuse-ld=lld -nostdlib++ $link"
     fi
     rpath='@loader_path/../lib;@loader_path/../../llvm22/lib;@loader_path/../../libcxx22/lib'
-    args+=("-DCMAKE_TOOLCHAIN_FILE=${SHIPYARD_SCRIPTS:?}/../MavericksToolchain.cmake"
+    args+=("-DLLVM_ROOT=$llvm" "-DLLVM_MAIN_SRC_DIR=$src/llvm"
+      "-DCMAKE_TOOLCHAIN_FILE=${SHIPYARD_SCRIPTS:?}/../MavericksToolchain.cmake"
       "-DCMAKE_OSX_ARCHITECTURES=$host" "-DCMAKE_OBJC_COMPILER=$bin/clang" "-DCMAKE_OBJCXX_COMPILER=$bin/clang++"
       "-DCMAKE_NM=$bin/llvm-nm" "-DCMAKE_STRIP=$bin/llvm-strip" "-DCMAKE_LIBTOOL=$bin/llvm-libtool-darwin"
       "-DCMAKE_LIPO=$bin/llvm-lipo" "-DCMAKE_INSTALL_NAME_TOOL=$bin/llvm-install-name-tool"
