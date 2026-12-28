@@ -14,6 +14,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/.." && pwd)"
 ST="${1%/}" P="$2" V="$3" A="$4" D="$5" PR="$6"
 T="$ST/usr/local/mavergreen/$P"
 [ -x "$T/bin/clang" ] || { echo "archive-then-pkg-root: no staged toolchain at $T" >&2; exit 1; }
+if [ -n "${CLANG22_SPLIT_ROOT:-}" ]; then
+  exec python3 "$HERE/shared_package.py" darwin "$@"
+fi
 # platform: the staged root must hold the product's tree alone; a previous local run's updater, LaunchAgent
 #           or pkg-only SDKs link would otherwise ride into the archive
 rm -rf "$ST/Library" "$ST/Applications" "$T/SDKs" "$T/mavergreen.plist"

@@ -6,6 +6,9 @@ from pathlib import Path
 import plistlib
 import re
 import sys
+import shutil
+import subprocess
+import tempfile
 
 TRIPLE = 'x86_64-unknown-linux-gnu'
 UPSTREAM = (Path(__file__).resolve().parents[1] / 'UPSTREAM_VERSION').read_text().strip()
@@ -100,8 +103,73 @@ class Siblings:
         return links
 
 
+def darwin(stage, product, version, arch, dist, pkgroot):
+    if (product, arch) not in [('clang22', 'x86_64'), ('clang22-cross', 'arm64')]:
+        raise ValueError(f'invalid host product {product} for {arch}')
+    siblings = Siblings(version)
+    scripts = Path(os.environ['SHIPYARD_SCRIPTS'])
+    repo = Path(__file__).resolve().parents[1]
+    relative = Path('usr/local/mavergreen') / product
+    src = Path(stage) / relative
+    out = Path(dist)
+    target = Path(pkgroot)
+    if target.is_symlink() or target.exists():
+        raise ValueError(f'split packaging requires a fresh package root: {target}')
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='clang-archive-') as temp:
+        work = Path(temp)
+        top = work / 'stage' / relative
+        top.mkdir(parents=True)
+        for name, source in [(product, src), ('llvm22', siblings.root / 'llvm22'),
+                             ('libcxx22', siblings.root / 'libcxx22')]:
+            def exclude(folder, names, base=source):
+                if Path(folder) != base:
+                    return []
+                return ['mavergreen.plist', 'SDKs', '.mavergreen-archive-sha256',
+                        '.mavergreen-tree-verified']
+            shutil.copytree(source, top / name, symlinks=True, ignore=exclude)
+        compiler = top / product
+        siblings.links(compiler, False)
+        setup = compiler / 'bin/setup-sdk'
+        if setup.is_symlink():
+            raise ValueError('unexpected setup-sdk link')
+        shutil.copyfile(repo / 'build/setup-macos-sdk.sh', setup)
+        setup.chmod(0o755)
+        # Keep the established bin/ paths while preserving the loader's sibling layout.
+        entry = top / 'bin'
+        entry.mkdir()
+        for tool in (compiler / 'bin').iterdir():
+            (entry / tool.name).symlink_to(Path('..') / product / 'bin' / tool.name)
+        for directory in ('include', 'lib', 'libexec', 'share'):
+            if (compiler / directory).is_dir():
+                (top / directory).symlink_to(Path(product) / directory)
+        for path in top.rglob('*'):
+            if path.is_symlink() and (os.path.isabs(os.readlink(path)) or
+                                      not path.resolve(strict=True).is_relative_to(top.resolve())):
+                raise ValueError(f'link outside standalone toolchain: {path}')
+        archive = work / f'{product}-{version}-macos-{arch}.tar.gz'
+        subprocess.run(['sh', scripts / 'stage_standalone.sh', work / 'stage',
+                        product, version, arch, archive], check=True)
+        bundled = work / 'bundled'
+        bundled.write_text('llvm22 llvm22\nlibcxx22 libcxx22\n')
+        args = [arg for requirement in siblings.requires for arg in ('--requires', requirement)]
+        derived = work / 'pkg'
+        subprocess.run(['sh', scripts / 'stage_pkg_from_archive.sh', '--repo', repo, *args,
+                        archive, bundled, derived], check=True)
+        payload = derived / relative / product
+        (payload / 'SDKs').symlink_to('../sdk10-9/SDKs')
+        siblings.links(payload, False)
+        siblings.write_pins(out)
+        (target / relative).parent.mkdir(parents=True)
+        shutil.move(payload, target / relative)
+        shutil.move(archive, out / archive.name)
+
+
 if __name__ == '__main__':
     try:
-        print(Siblings(sys.argv[1]).llvm)
+        if sys.argv[1] == 'darwin':
+            darwin(*sys.argv[2:])
+        else:
+            print(Siblings(sys.argv[1]).llvm)
     except (ValueError, OSError, plistlib.InvalidFileException) as err:
         sys.exit(f'shared-package: {err}')

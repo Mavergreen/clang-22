@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import plistlib
 import subprocess
+import shutil
 import tarfile
 import tempfile
 import unittest
@@ -82,6 +83,45 @@ class Packages(unittest.TestCase):
             data = plistlib.loads(tgz.extractfile(base + '/mavergreen.plist').read())
             self.assertEqual(data['requires'], ['sdk10-9', 'libcxx22>=' + V, 'llvm22>=' + LLVM])
         self.assertEqual((self.out / 'siblings').read_text(), (self.root / 'siblings').read_text())
+
+    def darwin(self, arch):
+        self.make(arch)
+        stage = self.root / 'stage'
+        inside = Path('usr/local/mavergreen') / self.product
+        (stage / inside).parent.mkdir(parents=True)
+        self.prefix.rename(stage / inside)
+        pkg = self.root / 'pkg'
+        self.command('archive-then-pkg-root.sh', stage, self.product, V, arch, self.out, pkg)
+        compiler = pkg / inside
+        self.assertEqual(os.readlink(compiler / 'SDKs'), '../sdk10-9/SDKs')
+        self.assertFalse((compiler.parent / 'llvm22').exists())
+        self.assertFalse((compiler.parent / 'libcxx22').exists())
+        self.assertEqual(os.readlink(compiler / 'bin/llvm-nm'), '../../llvm22/bin/llvm-nm')
+        self.assertEqual((self.out / 'siblings').read_text(), (self.root / 'siblings').read_text())
+        shutil.rmtree(self.llvm)
+        shutil.rmtree(self.runtime.parent)
+        moved = self.root / 'moved'
+        moved.mkdir()
+        subprocess.run(['tar', '-xzf', next(self.out.glob('*.tar.gz')), '-C', moved], check=True)
+        top = moved / f'{self.product}-{V}'
+        self.assertEqual(subprocess.check_output([top / 'bin/llvm-nm'], text=True), 'ok\n')
+        self.assertEqual((top / 'bin/llvm-nm').resolve(), top.resolve() / 'llvm22/bin/llvm-nm')
+        self.assertEqual(len(list(top.rglob('libc++.1.dylib'))), 1)
+        self.assertEqual(len(list(top.rglob('libLLVM.dylib'))), 1)
+        self.assertFalse(list(top.rglob('mavergreen.plist')))
+        self.assertFalse(list(top.rglob('SDKs')))
+        sdk = moved / 'MacOSX10.9.sdk'
+        (sdk / 'usr/lib').mkdir(parents=True)
+        (sdk / 'usr/lib/libSystem.dylib').touch()
+        (sdk / 'SDKSettings.plist').write_bytes(plistlib.dumps({'Version': '10.9'}))
+        subprocess.run([top / 'bin/setup-sdk', sdk], check=True, stdout=subprocess.PIPE)
+        self.assertEqual((top / self.product / 'SDKs' / sdk.name).resolve(), sdk.resolve())
+
+    def test_native(self):
+        self.darwin('x86_64')
+
+    def test_cross(self):
+        self.darwin('arm64')
 
     def test_bad_floor(self):
         self.make()
