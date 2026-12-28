@@ -130,6 +130,19 @@ mkdir -p "$DESTDIR$4/bin" "$DESTDIR$4/lib" "$DESTDIR$4/include"
         tool.symlink_to("../../bin/llvm-lipo")
         self.assertIn("llvm-lipo", self.stage("linux", False))
 
+    def test_target_dylib_shadowing(self):
+        (self.root / "clang22/lib/libc++.1.dylib").touch()
+        result = subprocess.run(["sh", ROOT / "tests/shared-host-test.sh",
+                                 "x86_64", self.root], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("shadows libcxx22", result.stderr)
+
+    def test_missing_generator(self):
+        result = subprocess.run(["sh", ROOT / "tests/shared-host-test.sh",
+                                 "linux", self.root], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing host generator", result.stderr)
+
     def test_missing_runtime(self):
         (self.root / "libcxx22/lib/libc++.1.dylib").unlink()
         self.assertIn("libc++.1.dylib", self.stage("arm64", False))

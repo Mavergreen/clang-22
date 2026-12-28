@@ -19,3 +19,14 @@ The `configure` action stops after generating the two Ninja trees. The `install`
 4. Run `python3 tests/shared-llvm-test.py` for the fixture tests. On each corresponding host run `sh tests/shared-host-test.sh "$host" "$STAGES/$host"` with CMake, Ninja and a working native C compiler. Set HOST_CC to select that compiler. The test checks the config-free target, tools, libLTO loading, CMake imports and a libclang client. After SDK setup, also run `tests/libclang-test.sh` with TC set to the host prefix.
 
 The arm64 product is clang22-cross. The other two are clang22. Consumers using CMake should pass LLVM_DIR from the sibling llvm22/lib/cmake/llvm on Darwin or llvm22/x86_64-unknown-linux-gnu/lib/cmake/llvm on Linux, together with Clang_DIR and LLD_DIR from the host product.
+
+## Development archives during migration
+
+For a separate LLVM prefix, call `sh build/package-llvm-dev.sh STAGE PLATFORM OUT LLVM_PREFIX`. Use the Darwin llvm22 prefix for darwin-x86_64 and darwin-arm64, and its x86_64-unknown-linux-gnu subdirectory for linux-x86_64. Set LLVM_LIPO to the builder's native llvm-lipo for Darwin output. The sibling libcxx22 supplies the runtime for llvm-config. The arm64 development archive also needs the Mavericks target libc++.a and matching C++ headers in STAGE. Keep the old three-argument call for monolithic inputs.
+
+## Release gates
+
+- Verify the signed source, release checksums and licenses for every input. Check baseline Linux ABI and manifests in the locked container. Exercise Zig on each supported host before retiring llvm22-dev.
+- Keep target libc++.a and compiler-rt separate from the host dynamic libraries. On Mavericks, `DYLD_PRINT_LIBRARIES=1 clang --version` in a trial with the target dylib in clang22/lib loaded clang22/bin/../lib/libc++.1.dylib. The host must use the sibling libcxx22. Do not overlay the full dynamic target stage.
+- Validate Apple Silicon execution, self-build, plugins, exception and weak binding tests, stock Mavericks startup and complete download sizes. The experimental LLVM relink requires an ABI decision.
+- Before connecting the release workflow, break the bootstrap release cycle in llvm-22, teach shipyard to fetch verified siblings, and exercise standalone extraction, upgrades from .52, interrupted installs and rollback with the real updater.

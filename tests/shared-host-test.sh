@@ -15,6 +15,12 @@ case "$1" in
 esac
 export TC
 unset LD_LIBRARY_PATH DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH
+if [ "$1" != linux ] && [ -e "$TC/lib/libc++.1.dylib" ]; then
+  echo "$TC/lib/libc++.1.dylib shadows libcxx22" >&2
+  exit 1
+fi
+[ -x "$TC/bin/clang-tblgen" ] ||
+  { echo "missing host generator: $TC/bin/clang-tblgen" >&2; exit 1; }
 [ "$("$TC/bin/clang" --no-default-config -print-target-triple)" = x86_64-apple-macos10.9 ] ||
   { echo 'unexpected default compiler target' >&2; exit 1; }
 "$TC/bin/clang-tblgen" --version
