@@ -85,7 +85,7 @@ jobs:
           t="$(get version)"; pub="$(get publish)"; mode="$(get mode)"
           sh "$SHIPYARD_SCRIPTS/check-release-version.sh" --product clang22 --version "$t" --sha "$GITHUB_SHA" \
             --mode "$mode" --publishing "$pub"
-          # build-linux-dev is an hour or two of its own: a publishing run builds it, and so does a run
+          # Pack the Linux development libraries on every release and on a run
           # whose change touches its inputs (or a dispatch, which is deliberate); other runs skip it.
           dev=$pub
           if [ "$dev" = no ]; then
@@ -196,11 +196,48 @@ jobs:
           [ -x "$MAVERICKS_WORK/stage$CROSS_PREFIX/bin/clang" ] \
             || { echo "::error::cross build produced no staged clang"; exit 1; }
 
+      - name: Relink libc++/libc++abi as the libcxx22 runtime dylibs
+        run: sh build/build-libcxx.sh
+
+      - name: libcxx22 shape + parity against Wowfunhappy's libc++
+        run: sh tests/libcxx-shape-test.sh
+
+      - name: Export matching libcxx22 test libraries
+        run: |
+          REPO_ROOT="$PWD"; export REPO_ROOT; . ./build/versions.sh
+          tar -czf "$RUNNER_TEMP/libcxx-test.tar.gz" -C "$LIBCXX_STAGE" lib
+      - uses: actions/upload-artifact@v7
+        with:
+          name: clang22-libcxx-test
+          path: ${{ runner.temp }}/libcxx-test.tar.gz
+          if-no-files-found: error
+
+      - name: Build the libcxx22 Sparkle updater (universal, x86_64/10.9 and arm64/11)
+        run: sh build/build-libcxx-updater.sh "$MAVERICKS_BUILD_ROOT/clang-updater-libcxx"
+
+      - name: Package the libcxx22 .pkg + build-info
+        run: UPD_APP="$MAVERICKS_BUILD_ROOT/clang-updater-libcxx/libcxx22-updater.app" sh build/package-libcxx-pkg.sh
+
+      - name: Upload libcxx22 artifacts (pkg + build-info)
+        uses: actions/upload-artifact@v7
+        with:
+          name: variant-libcxx
+          path: |
+            dist/libcxx*.pkg
+            dist/libcxx22-*-macos-universal.tar.gz
+            dist/build-info-libcxx.txt
+
+      - name: Pair the cross tools with the candidate runtime
+        run: |
+          export CLANG22_SPLIT_ROOT="$MAVERICKS_WORK/package-inputs"
+          sh build/prepare-darwin-package.sh "$MAVERICKS_WORK/stage" "$MAVERICKS_WORK/pkgroot-libcxx/usr/local/mavergreen/libcxx22"
+          echo "CLANG22_SPLIT_ROOT=$CLANG22_SPLIT_ROOT" >> "$GITHUB_ENV"
+
       - name: Package the LLVM libraries for toolchain builders (arm64)
         run: |
           set -eu
           REPO_ROOT="$PWD"; export REPO_ROOT; . ./build/versions.sh
-          sh build/package-llvm-dev.sh "$MAVERICKS_WORK/stage$CROSS_PREFIX" darwin-arm64 "$PWD/dist"
+          sh build/package-llvm-dev.sh "$MAVERICKS_WORK/stage$CROSS_PREFIX" darwin-arm64 "$PWD/dist" "$CLANG22_SPLIT_ROOT/llvm22"
 
       - name: Release space used by the completed cross build
         run: rm -rf "$MAVERICKS_WORK/llvm-build" "$MAVERICKS_WORK/native-tblgen-build"
@@ -240,6 +277,7 @@ jobs:
             dist/*cross*.pkg
             dist/clang22-cross-*-macos-arm64.tar.gz
             dist/build-info-cross.txt
+            dist/siblings
             dist/llvm22-dev-*-darwin-arm64.tar.gz
 
       # platform: on-apple-silicon installs only the cross pkg, so it downloads that alone, not variant-cross
@@ -253,44 +291,13 @@ jobs:
           name: cross-pkg
           path: dist/mavericks-clang-22-cross-*.pkg
 
-      - name: Relink libc++/libc++abi as the libcxx22 runtime dylibs
-        run: sh build/build-libcxx.sh
-
-      - name: libcxx22 shape + parity against Wowfunhappy's libc++
-        run: sh tests/libcxx-shape-test.sh
-
-      - name: Export matching libcxx22 test libraries
-        run: |
-          REPO_ROOT="$PWD"; export REPO_ROOT; . ./build/versions.sh
-          tar -czf "$RUNNER_TEMP/libcxx-test.tar.gz" -C "$LIBCXX_STAGE" lib
-      - uses: actions/upload-artifact@v7
-        with:
-          name: clang22-libcxx-test
-          path: ${{ runner.temp }}/libcxx-test.tar.gz
-          if-no-files-found: error
-
-      - name: Build the libcxx22 Sparkle updater (universal, x86_64/10.9 and arm64/11)
-        run: sh build/build-libcxx-updater.sh "$MAVERICKS_BUILD_ROOT/clang-updater-libcxx"
-
-      - name: Package the libcxx22 .pkg + build-info
-        run: UPD_APP="$MAVERICKS_BUILD_ROOT/clang-updater-libcxx/libcxx22-updater.app" sh build/package-libcxx-pkg.sh
-
-      - name: Upload libcxx22 artifacts (pkg + build-info)
-        uses: actions/upload-artifact@v7
-        with:
-          name: variant-libcxx
-          path: |
-            dist/libcxx*.pkg
-            dist/libcxx22-*-macos-universal.tar.gz
-            dist/build-info-libcxx.txt
-
       # Preserve modes, symlinks, and the exact source archive and its signature
       # for the native job. Native configures its own patched source tree.
       - name: Pack the cross handoff
         run: |
           set -eu
           cd "$MAVERICKS_WORK"
-          tar -I 'zstd -T2 -3' -cf "$RUNNER_TEMP/cross-handoff.tar.zst" stage llvm-project-*.src.tar.xz llvm-project-*.src.tar.xz.sig
+          tar -I 'zstd -T2 -3' -cf "$RUNNER_TEMP/cross-handoff.tar.zst" stage/usr/local/mavergreen/clang22-cross package-inputs/libcxx22 llvm-project-*.src.tar.xz llvm-project-*.src.tar.xz.sig
 
       - name: Upload the cross handoff
         uses: actions/upload-artifact@v7
@@ -384,7 +391,11 @@ jobs:
           restore-keys: ccache-${{ runner.os }}-native-
 
       - name: Cross-host the native toolchain (x86_64/10.9)
-        run: sh build/build-native.sh
+        run: |
+          sh build/build-native.sh
+          export CLANG22_SPLIT_ROOT="$MAVERICKS_WORK/native-inputs"
+          sh build/prepare-darwin-package.sh "$MAVERICKS_WORK/stage-native" "$MAVERICKS_WORK/package-inputs/libcxx22"
+          echo "CLANG22_SPLIT_ROOT=$CLANG22_SPLIT_ROOT" >> "$GITHUB_ENV"
 
       - name: Assert the native toolchain was staged
         run: |
@@ -397,7 +408,7 @@ jobs:
         run: |
           set -eu
           REPO_ROOT="$PWD"; export REPO_ROOT; . ./build/versions.sh
-          sh build/package-llvm-dev.sh "$MAVERICKS_WORK/stage-native$NATIVE_PREFIX" darwin-x86_64 "$PWD/dist"
+          sh build/package-llvm-dev.sh "$MAVERICKS_WORK/stage-native$NATIVE_PREFIX" darwin-x86_64 "$PWD/dist" "$CLANG22_SPLIT_ROOT/llvm22"
 
       - name: Relocatability gate for x86_64 host tools
         run: |
@@ -429,7 +440,7 @@ jobs:
 
   # Both variants exist only here, so this is the only place conformance can compare them.
   build-linux:
-    needs: [build-cross]
+    needs: [build-cross, build-libcxx-linux, version-check]
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
@@ -440,29 +451,52 @@ jobs:
         with: { name: clang22-target-export, path: inputs }
       - uses: actions/download-artifact@v8
         with: { name: clang22-libcxx-test, path: inputs }
+      - uses: actions/download-artifact@v8
+        with: { name: variant-libcxx, path: runtime }
+      - uses: actions/download-artifact@v8
+        with: { name: libcxx-linux-part, path: inputs }
       - name: Prepare matching build inputs
         env:
           BUILD_VERSION: ${{ needs.build-cross.outputs.version }}
         run: |
           printf '%s\n' "$BUILD_VERSION" > VERSION
           mkdir -p "$RUNNER_TEMP/linux-work/test-libcxx"
+          sh build/ci-darwin-bootstrap.sh
+          sh build/split-inputs.sh "$RUNNER_TEMP/linux-work/host"
+          sh build/package-libcxx-linux.sh runtime inputs/libcxx-linux-part.tar.gz
+          cp runtime/libcxx22-*-linux-x86_64.tar.gz "$RUNNER_TEMP/linux-work/"
           tar -xzf inputs/target-export.tar.gz -C "$RUNNER_TEMP/linux-work"
           tar -xzf inputs/libcxx-test.tar.gz -C "$RUNNER_TEMP/linux-work/test-libcxx"
           sh "$SHIPYARD_SCRIPTS/stage-apt-debs.sh" build/linux
           docker build --build-arg "BASE_IMAGE=$(cat build/linux/base-image)" -t clang22-linux-build build/linux
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-runtime
+          path: runtime/libcxx22-*-linux-x86_64.tar.gz
+          if-no-files-found: error
       - name: Build and rehearse on the supported baseline
         run: |
-          docker run --rm -v "$PWD:/src:ro" -v "$SHIPYARD_SCRIPTS:/shipyard:ro" \
+          shipyard="$(cd "$SHIPYARD_SCRIPTS/../../../.." && pwd)"
+          docker run --rm -v "$PWD:/src:ro" -v "$shipyard:/prefix/shipyard:ro" \
+            -v "$CLANG22_LINUX_BOOTSTRAP:/bootstrap:ro" -e BUILD_DEV="${{ needs.version-check.outputs.dev }}" \
             -v "$RUNNER_TEMP/linux-work:/work" -w /src \
-            -e SHIPYARD_SCRIPTS=/shipyard -e MAVERICKS_WORK=/work \
+            -e SHIPYARD_SCRIPTS=/prefix/shipyard/share/cmake/MavericksShipyard/scripts -e MAVERICKS_WORK=/work \
             -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/src \
-            clang22-linux-build sh -c 'sh build/build-linux.sh && sh build/rehearse-linux.sh /work/target-export /work/test-libcxx/lib'
+            clang22-linux-build sh -c 'export PATH=/prefix/shipyard/bin:$PATH; sh build/build-linux.sh && sh build/rehearse-linux.sh /work/target-export /work/test-libcxx/lib'
+      - if: needs.version-check.outputs.dev == 'yes'
+        uses: actions/upload-artifact@v7
+        with:
+          name: variant-linux-dev
+          path: ${{ runner.temp }}/linux-work/linux-dev-dist/llvm22-dev-*-linux-x86_64.tar.gz
+          if-no-files-found: error
       - name: Package saved target witnesses
         run: tar -czf "$RUNNER_TEMP/linux-witnesses.tar.gz" -C "$RUNNER_TEMP/linux-work" witnesses
       - uses: actions/upload-artifact@v7
         with:
           name: variant-linux
-          path: ${{ runner.temp }}/linux-work/linux-dist/*
+          path: |
+            ${{ runner.temp }}/linux-work/linux-dist/clang22-*
+            ${{ runner.temp }}/linux-work/linux-dist/siblings
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
@@ -507,13 +541,18 @@ jobs:
         with: { name: variant-linux, path: inputs }
       - uses: actions/download-artifact@v8
         with: { name: linux-target-results, path: inputs }
+      - uses: actions/download-artifact@v8
+        with: { name: linux-runtime, path: inputs }
       - name: Verify on current Ubuntu and read target profile counts
         run: |
           mkdir -p "$RUNNER_TEMP/current compiler"
           tar -xzf inputs/clang22-*-linux-x86_64.tar.gz -C "$RUNNER_TEMP/current compiler"
           tar -xzf inputs/linux-results.tar.gz
           TC="$RUNNER_TEMP/current compiler/opt/mavergreen/clang22"; export TC
-          sh build/verify-linux-host.sh "$TC"
+          root="${TC%/*}"
+          sh "$SHIPYARD_SCRIPTS/fetch_product_tar.sh" llvm22 "$(cat components/llvm22/version)" "$root/llvm22"
+          tar xzf inputs/libcxx22-*-linux-x86_64.tar.gz -C "$RUNNER_TEMP/current compiler"
+          sh build/verify-linux-host.sh --siblings "$root"
           sh build/probe-linux-tools.sh "$TC"
           "$TC/bin/setup-sdk" "$(sh "$SHIPYARD_SCRIPTS/fetch_sdk.sh")"
           export NM="$TC/bin/llvm-nm" LIPO="$TC/bin/llvm-lipo" OTOOL="$TC/bin/llvm-otool" STRINGS="$TC/bin/llvm-strings"
@@ -521,37 +560,6 @@ jobs:
           sh tests/support/verify-profile.sh "$TC" "$PWD/witnesses/profile"
           printf 'PASS catch-align\nPASS weak-bind\nPASS cxxabi\nPASS profile\n' > expected-results
           cmp expected-results witnesses/results.txt
-
-  # llvm22-dev for linux-x86_64: LLVM, clang and lld static libraries built by clang22 against libc++, for
-  # products (Mavergreen/zig) that link LLVM into a Linux-hosted build with libc++ of their own.
-  build-linux-dev:
-    needs: [version-check]
-    if: needs.version-check.outputs.dev == 'yes'
-    runs-on: ubuntu-latest
-    timeout-minutes: 355
-    permissions: { contents: read }
-    steps:
-      - uses: actions/checkout@v7
-        with: { fetch-depth: 0 }
-      - uses: Mavergreen/shipyard/.github/actions/install@v1
-      - name: Build, check and pack in the locked baseline
-        env:
-          BUILD_VERSION: ${{ needs.version-check.outputs.tag }}
-        run: |
-          printf '%s\n' "$BUILD_VERSION" > VERSION
-          mkdir -p "$RUNNER_TEMP/linux-dev-work"
-          sh "$SHIPYARD_SCRIPTS/stage-apt-debs.sh" build/linux
-          docker build --build-arg "BASE_IMAGE=$(cat build/linux/base-image)" -t clang22-linux-build build/linux
-          docker run --rm -v "$PWD:/src:ro" -v "$SHIPYARD_SCRIPTS:/shipyard:ro" \
-            -v "$RUNNER_TEMP/linux-dev-work:/work" -w /src \
-            -e SHIPYARD_SCRIPTS=/shipyard -e MAVERICKS_WORK=/work -e HOME=/work/home \
-            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/src \
-            clang22-linux-build sh build/build-linux-dev.sh
-      - uses: actions/upload-artifact@v7
-        with:
-          name: variant-linux-dev
-          path: ${{ runner.temp }}/linux-dev-work/linux-dev-dist/llvm22-dev-*-linux-x86_64.tar.gz
-          if-no-files-found: error
 
   # libcxx22 for a Linux host: libc++.so.1 and libc++abi.so.1 built by the pinned clang22 in the locked
   # baseline (so the glibc floor is the baseline's), which collect lays over the libcxx22 pkg's tree.
@@ -585,16 +593,13 @@ jobs:
 
   collect:
     # Keep genuine Apple Silicon execution behind the existing required collect check. A run that
-    # publishes nothing skips on-apple-silicon, and one with dev != 'yes' skips build-linux-dev; each
-    # skip is accepted only under its job's own gate, and a publishing run has dev == 'yes', so a
-    # failure in either stops it.
-    needs: [version-check, tests, build-cross, build-native, build-linux, build-libcxx-linux, on-apple-silicon, build-linux-dev]
+    # publishes nothing can skip on-apple-silicon. Development archives share the Linux build.
+    needs: [version-check, tests, build-cross, build-native, build-linux, build-libcxx-linux, on-apple-silicon]
     if: >-
       !cancelled() && needs.tests.result == 'success'
       && needs.build-cross.result == 'success' && needs.build-native.result == 'success'
       && needs.build-linux.result == 'success' && needs.build-libcxx-linux.result == 'success'
       && (needs.on-apple-silicon.result == 'success' || (needs.on-apple-silicon.result == 'skipped' && needs.version-check.outputs.publish != 'yes'))
-      && (needs.build-linux-dev.result == 'success' || (needs.build-linux-dev.result == 'skipped' && needs.version-check.outputs.dev != 'yes'))
     runs-on: ubuntu-latest   # spec: 2026-10-24 macOS runner exit -- signing, feeds and conformance are host-agnostic (shipyard publishes the same steps from Linux)
     outputs:
       version: ${{ needs.build-cross.outputs.version }}
@@ -616,9 +621,13 @@ jobs:
         with: { name: variant-libcxx, path: dist }
 
       - uses: actions/download-artifact@v8
-        with: { name: variant-linux, path: dist }
+        with: { name: variant-linux, path: linux-output }
+      - name: Check the host dependency pins agree
+        run: |
+          cmp dist/siblings linux-output/siblings
+          cp linux-output/clang22-* dist/
 
-      - if: needs.build-linux-dev.result == 'success'
+      - if: needs.version-check.outputs.dev == 'yes'
         uses: actions/download-artifact@v8
         with: { name: variant-linux-dev, path: dist }
       # install@v1 reads the product marker from the Linux archive instead of the pkg, so the two must agree.
@@ -633,6 +642,7 @@ jobs:
           set -eu
           MAVERGREEN_CLANG22_CACHE="$RUNNER_TEMP/clang22-cache"; export MAVERGREEN_CLANG22_CACHE
           CLANG22="$(sh "$SHIPYARD_SCRIPTS/fetch_clang22.sh" components/clang22)"; export CLANG22
+          echo "CLANG22=$CLANG22" >> "$GITHUB_ENV"
           sh build/package-libcxx-linux.sh dist inputs/libcxx-linux-part.tar.gz
 
       # The body travels IN the artifact: publish-release.yml does not check out the repo. One call
@@ -698,16 +708,9 @@ jobs:
 
       - name: Artifact conformance (both variants agree; scheme/floor correct)
         if: needs.build-cross.outputs.publish == 'yes'
-        # collect runs on Linux, where artifact-facts reads Mach-O only with LIPO, OTOOL and NM named:
-        # this release's own Linux archive carries llvm-lipo, llvm-otool (a link to llvm-objdump) and llvm-nm.
-        # llvm-ar beside llvm-nm becomes macho-cxxabi's AR: GNU ar cannot pull duplicate members out of a
-        # Darwin archive (libclangCodeGen.a has two AMDGPU.cpp.o).
+        # The verified bootstrap includes the Mach-O readers and llvm-ar for duplicate archive members.
         run: |
-          rd="$RUNNER_TEMP/macho-readers"; mkdir -p "$rd"
-          tar -xzf dist/clang22-*-linux-x86_64.tar.gz -C "$rd" \
-            opt/mavergreen/clang22/bin/llvm-lipo opt/mavergreen/clang22/bin/llvm-otool opt/mavergreen/clang22/bin/llvm-objdump \
-            opt/mavergreen/clang22/bin/llvm-nm opt/mavergreen/clang22/bin/llvm-ar
-          b="$rd/opt/mavergreen/clang22/bin"
+          b="$CLANG22/bin"
           export LIPO="$b/llvm-lipo" OTOOL="$b/llvm-otool" NM="$b/llvm-nm"
           "$OTOOL" --version >/dev/null && "$LIPO" -version >/dev/null && "$NM" --version >/dev/null && "$b/llvm-ar" --version >/dev/null
           sh "$SHIPYARD_SCRIPTS/artifact-facts.sh" dist "${{ needs.build-cross.outputs.version }}" \
@@ -732,6 +735,7 @@ jobs:
           path: |
             dist/*.pkg
             dist/RELEASE_NOTES.md
+            dist/siblings
             dist/build-info-*.txt
             dist/clang22*.xml
             dist/libcxx22*.xml
@@ -782,7 +786,9 @@ jobs:
           printf '%s\n' "$BUILD_VERSION" > VERSION
           git log -1 --format=%ct > .source-date-epoch
           cp -R "$SHIPYARD_SCRIPTS" .shipyard-scripts
-          sh "$SHIPYARD_SCRIPTS/install-products.sh" --fetch-to deps "longboat@$(tr -d '[:space:]' < components/longboat/version)"
+          sh "$SHIPYARD_SCRIPTS/install-products.sh" --fetch-to deps \
+            --pin "libcxx22@$(cat components/clang22/version)" \
+            "longboat@$(cat components/longboat/version)" "llvm22@$(cat components/llvm22/version)"
           ls dist deps
       - name: Install clang22 and libcxx22 on Mac OS X 10.9 and run the C++ ABI and linker tests there
         uses: Mavergreen/mavericks-vm@v1
@@ -795,12 +801,12 @@ jobs:
             set -eu
             sw_vers
             sudo -n true || { echo "the guest's user cannot sudo without a password, and installer needs root"; exit 1; }
-            sh deps/install.sh || exit 1
-            sudo /usr/local/mavergreen/longboat/bin/longboat sdk install 10.9
             for id in dev.mavergreen.clang.clang22 dev.mavergreen.clang.libcxx22; do
               if pkgutil --pkg-info "$id" >/dev/null 2>&1; then echo "Existing receipt: $id" >&2; exit 1; fi
             done
-            for p in dist/*native*.pkg dist/libcxx*.pkg; do sudo installer -pkg "$p" -target /; done
+            sh deps/install.sh || exit 1
+            sudo /usr/local/mavergreen/longboat/bin/longboat sdk install 10.9
+            for p in dist/libcxx*.pkg dist/*native*.pkg; do sudo installer -pkg "$p" -target /; done
             for id in dev.mavergreen.clang.clang22 dev.mavergreen.clang.libcxx22; do
               receipt="$(pkgutil --pkg-info "$id")"
               printf '%s\n' "$receipt"
@@ -876,6 +882,8 @@ jobs:
           set -euo pipefail
           lb="$(tr -d '[:space:]' < components/longboat/version)"
           sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" longboat "$lb" "longboat-$lb.pkg" deps
+          llvm="$(cat components/llvm22/version)"
+          sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" llvm-22 "$llvm" "llvm22-$llvm.pkg" deps
           mkdir "$RUNNER_TEMP/libcxx-test"
           tar -xzf inputs/libcxx-test.tar.gz -C "$RUNNER_TEMP/libcxx-test"
           export LIBCXX_LIB="$RUNNER_TEMP/libcxx-test/lib"

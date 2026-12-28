@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+UPSTREAM = (ROOT / "UPSTREAM_VERSION").read_text().strip()
 TRIPLE = "x86_64-unknown-linux-gnu"
 
 
@@ -19,10 +20,10 @@ class Layout(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.llvm = self.root / "llvm22"
-        for name, revision in (("llvm22", 5), ("libcxx22", 52)):
+        for name, revision in (("llvm22", int((ROOT / "components/llvm22/version").read_text().split(".")[-1])), ("libcxx22", 52)):
             product = self.root / name
             product.mkdir()
-            metadata = dict(product=name, version=f"22.1.8-mavericks.{revision}")
+            metadata = dict(product=name, version=f"{UPSTREAM}-mavericks.{revision}")
             (product / "mavergreen.plist").write_bytes(plistlib.dumps(metadata))
         for name in ("lib/libc++.1.dylib", "lib/libc++abi.1.dylib",
                      f"lib/{TRIPLE}/libc++.so.1", f"lib/{TRIPLE}/libc++abi.so.1",
@@ -187,8 +188,8 @@ mkdir -p "$DESTDIR$4/bin" "$DESTDIR$4/lib" "$DESTDIR$4/include"
 
     def test_wrong_pin(self):
         (self.llvm / "mavergreen.plist").write_bytes(plistlib.dumps(
-            dict(product="llvm22", version="22.1.8-mavericks.4")))
-        self.assertIn("22.1.8-mavericks.5", self.stage("x86_64", False))
+            dict(product="llvm22", version=f"{UPSTREAM}-mavericks.0")))
+        self.assertIn((ROOT / "components/llvm22/version").read_text().strip(), self.stage("x86_64", False))
 
 
 if __name__ == "__main__":

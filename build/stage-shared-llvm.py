@@ -6,8 +6,9 @@ import os
 import plistlib
 from pathlib import Path
 
-# Trial inputs only. Move to release metadata when the updater supports the transition.
-PINS = {"llvm22": "22.1.8-mavericks.5", "libcxx22": "22.1.8-mavericks.52"}
+COMPONENTS = Path(__file__).resolve().parents[1] / "components"
+PINS = {product: (COMPONENTS / component / "version").read_text().strip()
+        for product, component in (("llvm22", "llvm22"), ("libcxx22", "clang22"))}
 LINUX = "x86_64-unknown-linux-gnu"
 
 

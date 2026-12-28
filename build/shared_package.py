@@ -159,8 +159,7 @@ def darwin(stage, product, version, arch, dist, pkgroot):
         archive = work / f'{product}-{version}-macos-{arch}.tar.gz'
         subprocess.run(['sh', scripts / 'stage_standalone.sh', work / 'stage',
                         product, version, arch, archive], check=True)
-        bundled = work / 'bundled'
-        bundled.write_text('llvm22 llvm22\nlibcxx22 libcxx22\n')
+        bundled = repo / 'packaging' / (product + '.standalone-bundled')
         args = [arg for requirement in siblings.requires for arg in ('--requires', requirement)]
         derived = work / 'pkg'
         subprocess.run(['sh', scripts / 'stage_pkg_from_archive.sh', '--repo', repo, *args,

@@ -20,5 +20,5 @@ gpg --batch --quiet --import "$HERE/../keys/llvm-release.asc" >&2
 gpg --batch --quiet --verify "$tb.sig" "$tb" >&2
 SRC="$WORK/llvm-project-$LLVM_VERSION.src"
 rm -rf "$SRC"; tar -xf "$tb" -C "$WORK"
-sh "$SHIPYARD_SCRIPTS/apply_patches.sh" "$SRC" "$REPO_ROOT/patches" >&2
+sh "$HERE/apply-shared-patches.sh" "$SRC" >&2
 echo "$SRC"

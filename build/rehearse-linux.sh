@@ -5,9 +5,14 @@ set -eu
 [ $# -eq 2 ] || exit 2
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/versions.sh"
-TC="$WORK/relocated compiler"; export TC
-sh "$HERE/assemble-linux.sh" "$WORK/linux-host" "$1" "$TC"
-sh "$HERE/verify-linux-host.sh" "$TC"
+export CLANG22_SPLIT_ROOT="$WORK/relocated compiler"
+TC="$CLANG22_SPLIT_ROOT/clang22"; export TC
+mkdir "$CLANG22_SPLIT_ROOT"
+mv "$WORK/host/llvm22" "$CLANG22_SPLIT_ROOT/"
+tar xzf "$WORK"/libcxx22-*-linux-x86_64.tar.gz -C "$CLANG22_SPLIT_ROOT" --strip-components=2
+echo "$PKG_VERSION $(cat "$REPO_ROOT/components/llvm22/version") $PKG_VERSION" >"$CLANG22_SPLIT_ROOT/siblings"
+sh "$HERE/assemble-linux.sh" "$WORK/host/clang22" "$1" "$TC"
+sh "$HERE/verify-linux-host.sh" --siblings "$CLANG22_SPLIT_ROOT"
 sh "$HERE/probe-linux-tools.sh" "$TC"
 "$TC/bin/setup-sdk" "$(sh "$SHIPYARD_SCRIPTS/fetch_sdk.sh")"
 NM="$TC/bin/llvm-nm"; LIPO="$TC/bin/llvm-lipo"; OTOOL="$TC/bin/llvm-otool"; STRINGS="$TC/bin/llvm-strings"
@@ -29,3 +34,5 @@ done
 [ "$(cat "$TEST_OUT/cxxabi/shapes")" = 'static dylib' ] || { echo 'missing required dylib interop shape' >&2; exit 1; }
 sh "$HERE/render-linux-manifest.sh" "$TC"
 sh "$HERE/package-linux.sh" "$TC" "$WORK/linux-dist"
+
+if [ "${BUILD_DEV:-no}" = yes ]; then sh "$HERE/build-linux-dev.sh"; fi

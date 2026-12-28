@@ -125,7 +125,8 @@ done
 cat > "$T/lipo" <<'LIPO'
 #!/bin/sh
 set -eu
-if [ "$1" = -archs ]; then
+if [ "$1" = -info ]; then
+  printf "Non-fat file: %s is architecture: " "$2"
   case "$2" in */arm64-apple-darwin/*) echo arm64 ;; *) echo x86_64 ;; esac
   exit 0
 fi

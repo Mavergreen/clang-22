@@ -27,6 +27,7 @@ sh "$SHIPYARD_SCRIPTS/stage_standalone.sh" "$ST" "$P" "$V" "$A" "$archive"
 w="$(mktemp -d "${TMPDIR:-/tmp}/archive-then-pkg.XXXXXX")"; trap 'rm -rf "$w"' EXIT
 ln -s ../sdk10-9/SDKs "$w/SDKs"
 rm -rf "$PR"
+: > "$w/legacy-empty"
 sh "$SHIPYARD_SCRIPTS/stage_pkg_from_archive.sh" --repo "$REPO" --requires sdk10-9 --pkg-only "$w/SDKs=SDKs" \
-  "$archive" "$REPO/packaging/$P.standalone-bundled" "$PR"
+  "$archive" "$w/legacy-empty" "$PR"
 echo "archive-then-pkg-root: $archive, and the pkg's root at $PR"

@@ -8,12 +8,12 @@ set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/.." && pwd)"
 fail() { echo "FAIL: $*"; exit 1; }
 # platform: the Linux builds take their source from fetch-llvm-source.sh, which applies patches/ itself
-for s in build-linux.sh build-linux-dev.sh; do
+for s in build-linux.sh build-libcxx-linux.sh; do
   grep -q '"$HERE/fetch-llvm-source.sh" "$WORK"' "$ROOT/build/$s" \
     || fail "build/$s does not take its source from build/fetch-llvm-source.sh"
 done
 for s in build-cross.sh build-native.sh fetch-llvm-source.sh; do
-  grep -q '^sh "\$SHIPYARD_SCRIPTS/apply_patches.sh" "\$SRC" "\$REPO_ROOT/patches"' "$ROOT/build/$s" \
+  grep -Fq 'sh "$HERE/apply-shared-patches.sh" "$SRC"' "$ROOT/build/$s" \
     || fail "build/$s does not apply patches/ with shipyard's apply_patches.sh"
 done
 grep -q 'mav_apply_patches' "$ROOT/build/lib.sh" && fail "build/lib.sh still defines its own patch applier"

@@ -4,11 +4,11 @@
 # ROOT is a private staging parent with verified llvm22 and libcxx22 siblings.
 # Use a common BUILD directory across hosts, with linux built first for clang-tblgen.
 set -eu
-[ "$#" = 7 ] || { echo "usage: $0 configure|build|install linux|x86_64|arm64 SOURCE BUILD BOOTSTRAP ROOT JOBS" >&2; exit 2; }
+[ "$#" = 7 ] || { echo "usage: $0 configure|generator|build|install linux|x86_64|arm64 SOURCE BUILD BOOTSTRAP ROOT JOBS" >&2; exit 2; }
 [ -z "${DESTDIR:-}" ] || { echo "unset DESTDIR for private staging" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 action=$1 host=$2 src=$3 build=$4 bootstrap=$5 root=$6 jobs=$7
-case "$action" in configure|build|install) ;; *) echo "unknown action: $action" >&2; exit 2;; esac
+case "$action" in configure|generator|build|install) ;; *) echo "unknown action: $action" >&2; exit 2;; esac
 case "$jobs" in ''|0*|*[!0-9]*) echo "invalid job count: $jobs" >&2; exit 2;; esac
 for dir in "$src" "$build" "$bootstrap" "$root"; do
   case "$dir" in *[[:space:]]*) echo "compiler flags require paths without whitespace: $dir" >&2; exit 2;;
@@ -108,6 +108,11 @@ for project in clang lld; do
   fi
   if [ "$action" != install ]; then
     configure "$project" "$tree"
+    if [ "$action" = generator ]; then
+      [ "$host" = linux ] || exit 2
+      shipyard-cmake --build "$tree" --parallel "$jobs" --target clang-tblgen
+      exit 0
+    fi
     [ "$action" != build ] || shipyard-cmake --build "$tree" --parallel "$jobs"
   fi
 done

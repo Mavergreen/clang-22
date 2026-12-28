@@ -10,6 +10,7 @@ upstream. The push that brings either publishes it: shipyard's `release-decision
 | Ingredient | Pinned in | Renovate | On a bump |
 |---|---|---|---|
 | LLVM/Clang source (own upstream) | `UPSTREAM_VERSION` (repo root) | ✅ customManager → `github-tags` on `llvm/llvm-project`, capped to this repo's line | `release.yml` on push to main cuts `-mavericks.1` |
+| llvm22 (host tools, libraries and development headers) | `components/llvm22/version` | ✅ github-releases on Mavergreen/llvm-22 | declared state → repackage |
 | Recaulk (prebuilt librecaulk.a + headers) | `components/recaulk/version` | ✅ shipyard preset manager → github-releases on Mavergreen/recaulk | declared state → the push publishes `-mavericks.(N+1)` |
 | LLVM release-signing keys | `keys/llvm-release.asc` | ❌ **untrackable — manual refresh** (see below) | not a watched path; a stale bundle fails the build loudly, never silently |
 | MacOSX10.9 and MacOSX11.3 SDKs | `Mavergreen/shipyard@v1` (`fetch_sdk.sh` selects 10.9 for x86_64 and 11.3 for arm64) | ✅ github-actions manager tracks the tag | `@v1` is a *moving* tag, so content moves without any path here changing |
@@ -231,6 +232,7 @@ installs the guest's SDK for CI, and nothing of it ships.
 
 - upstream: UPSTREAM_VERSION
 - recaulk: components/recaulk/version
+- llvm22: components/llvm22/version
 
 ## Versioning
 

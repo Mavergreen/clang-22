@@ -58,13 +58,16 @@ cp -Rp "$modules" "$stage/share/"
 cp -Rp "$x86/include/c++" "$stage/include/"
 cp -p "$source/libcxxabi/include/cxxabi.h" "$source/libcxxabi/include/__cxxabi_config.h" "$stage/include/c++/v1/"
 cp -Rp "$x86/include/profile" "$resource/include/"
-for file in "$x86"/lib/libc++*.a "$x86"/lib/libc++*.dylib "$x86"/lib/libc++.modules.json; do
+for file in "$x86"/lib/libc++*.a "$x86"/lib/libc++.modules.json; do
   [ -e "$file" ] || continue
   cp -pP "$file" "$stage/lib/"
 done
+if [ ! -d "$stage/../llvm22" ]; then
+  cp -pP "$x86"/lib/libc++*.dylib "$stage/lib/"
 # Standalone LLVM runtimes put the build directory in the dylib ID. Match the published
 # clang22 runtime ID before handing the stage to either installer or standalone archive.
 libcxx="$stage/lib/libc++.1.0.dylib"
 [ -f "$libcxx" ] || { echo "stage-darwin-runtimes: missing $libcxx" >&2; exit 1; }
 "$tools/llvm-install-name-tool" -id '@rpath/libc++.1.dylib' "$libcxx"
+fi
 cp -p "$work"/libclang_rt.*.a "$resource/lib/darwin/"

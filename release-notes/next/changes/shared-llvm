@@ -1,0 +1,1 @@
+Clang now shares tools and libraries with llvm22. Install libcxx22 and llvm22 before upgrading Clang. The compiler defaults to Mavericks even without configuration files.

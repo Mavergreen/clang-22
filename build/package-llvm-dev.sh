@@ -94,7 +94,7 @@ if [ "$PLATFORM" = darwin-arm64 ]; then
   RT="$(printf '%s\n' "$archives" | head -1)"
   [ -n "$RT" ] || { echo "package-llvm-dev: no libc++.a under $STAGE/lib -- did the runtimes build run?" >&2; exit 1; }
   if [ "$split" = yes ]; then
-    if [ "$RT" != "$archives" ] || [ "$("${LLVM_LIPO:-llvm-lipo}" -archs "$RT" | awk '{$1=$1; print}')" != x86_64 ]; then
+    if [ "$RT" != "$archives" ] || [ "$("${LLVM_LIPO:-llvm-lipo}" -info "$RT" | sed -n 's/.*: //p' | xargs)" != x86_64 ]; then
       echo "package-llvm-dev: expected exactly one x86_64 libc++.a under $STAGE/lib" >&2
       exit 1
     fi

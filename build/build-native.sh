@@ -22,7 +22,7 @@ CROSS_STAGE="$WORK/stage$CROSS_PREFIX"
 SRC="$WORK/llvm-project-$LLVM_VERSION.src"
 [ -d "$SRC/llvm" ] || { echo "FATAL: LLVM source missing at $SRC (run build-cross.sh)" >&2; exit 1; }
 # A no-op on the tree build-cross.sh patched; CI's native job unpacks a pristine one, which it patches.
-sh "$SHIPYARD_SCRIPTS/apply_patches.sh" "$SRC" "$REPO_ROOT/patches" || exit 1
+if [ "$(uname -s)" = Linux ]; then sh "$HERE/apply-shared-patches.sh" "$SRC"; else sh "$SHIPYARD_SCRIPTS/apply_patches.sh" "$SRC" "$REPO_ROOT/patches"; fi || exit 1
 
 if [ "$(uname -s)" = Linux ]; then
   BOOTSTRAP="${CLANG22_LINUX_BOOTSTRAP:?set CLANG22_LINUX_BOOTSTRAP to the verified Linux clang22 prefix}"

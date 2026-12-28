@@ -12,6 +12,8 @@ if pkgutil --pkg-info "$id" >/dev/null 2>&1; then
 fi
 sudo -n installer -pkg "deps/longboat-$longboat.pkg" -target /
 sudo -n /usr/local/mavergreen/longboat/bin/longboat sdk install 10.9
+sudo -n installer -pkg "dist/libcxx22-$version.pkg" -target /
+sudo -n installer -pkg "deps/llvm22-$(cat components/llvm22/version).pkg" -target /
 sudo -n installer -pkg "dist/mavericks-clang-22-cross-$version.pkg" -target /
 pkgutil --pkg-info "$id"
 [ "$(pkgutil --pkg-info "$id" | sed -n 's/^version: //p')" = "$version" ]
@@ -26,7 +28,6 @@ done
 # libcxx22's pkg is universal (QUEUE 371): it installs with no Rosetta, so before it is ensured below,
 # and its updater carries an arm64 slice at 11.0 that runs natively.
 lid=dev.mavergreen.clang.libcxx22
-sudo -n installer -pkg "dist/libcxx22-$version.pkg" -target /
 [ "$(pkgutil --pkg-info "$lid" | sed -n 's/^version: //p')" = "$version" ]
 lupd='/Library/Application Support/Mavergreen/libcxx22-updater.app/Contents/MacOS/libcxx22-updater'
 # llvm-lipo takes everything after -verify_arch as an arch, so the file comes first.
