@@ -28,6 +28,11 @@ On Mavericks run `sudo installer -pkg "mavericks-clang-22-native-$clang.pkg" -ta
 On Apple Silicon run `sudo installer -pkg "mavericks-clang-22-cross-$clang.pkg" -target /`.
 Open a new terminal and run `clang++-22 -o hello hello.cpp`. Run `./hello` on Mavericks.
 
+Keep a verified copy of the previous compiler package until the upgrade
+finishes. If installation is interrupted and the compiler is missing, reinstall
+the previous package, check `clang++-22 --version`, then retry the upgrade
+with the required dependencies installed. Recovery is manual.
+
 The standalone Mac archive bundles both dependencies. Keep the extracted
 directories together and run `bin/setup-sdk /path/to/MacOSX10.9.sdk` from
 the archive root before invoking `bin/clang++`.

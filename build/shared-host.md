@@ -79,6 +79,17 @@ with only the SDK installed fails preflight. Require a transition that supplies 
 and demonstrates recovery in a disposable guest before changing either feed. Verify public archive
 equivalence for the nested layout, the production Linux release and the real Apple Silicon build too.
 
+### Mavericks recovery rehearsal
+
+In GitHub Actions run 52315385168, `gh api repos/Mavergreen/clang-22/actions/jobs/161829494048/logs`
+reported an installer failure with LLVM withheld and then
+`PASS: restored the previous compiler from its package`. The guest checked the old
+compiler digest and command link, moved the old compiler and updater aside after
+unlinking, reinstalled .52 from the verified package, and installed the split
+candidate. This used the .52 version for both packages on the PR. The publishing
+run tests the incremented version. Interactive Sparkle installation and automatic
+rollback remain **UNVERIFIED**.
+
 ### Linux installation rehearsal
 
 On pet, a private file release paired the clean split host build with llvm22 .5 and libcxx22
