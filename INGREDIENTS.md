@@ -15,18 +15,20 @@ upstream. The push that brings either publishes it: shipyard's `release-decision
 | LLVM release-signing keys | `keys/llvm-release.asc` | ❌ **untrackable — manual refresh** (see below) | not a watched path; a stale bundle fails the build loudly, never silently |
 | MacOSX10.9 and MacOSX11.3 SDKs | `Mavergreen/shipyard@v1` (`fetch_sdk.sh` selects 10.9 for x86_64 and 11.3 for arm64) | ✅ github-actions manager tracks the tag | `@v1` is a *moving* tag, so content moves without any path here changing |
 | Sparkle framework (embedded in the updater `.app`) | `Mavergreen/shipyard@v1` (`mavericks_fetch_sparkle`; Sparkle 1.x — the last line that runs on 10.9) | ✅ via `@v1` (github-actions manager) | content moves with `@v1` |
-| Linux clang22 bootstrap (Darwin package builds only) | `build/ci-darwin-bootstrap.sh` pins the .37 release and SHA-256 | ❌ untrackable by the current managers (version and digest move together) | verified seed update and deliberate repackage |
+| Linux clang22 bootstrap (all host builds) | `components/clang22/version` and `components/clang22/linux-sha256` | ❌ untrackable by the current managers (version and digest move together) | verified seed update and deliberate repackage |
 | Longboat (CI only: the two Darwin install jobs use `longboat sdk install 10.9` to satisfy the packages' sdk10-9 requirement) | `components/longboat/version` | ✅ `github-releases` on `Mavergreen/longboat`, `YYYYMMDD.N` versioning | no release: nothing shipped changes |
 | Sparkle EdDSA public key | `updater/ed25519_key.pub` | ❌ untrackable (our own key) | baked into the updater's `Info.plist` as `SUPublicEDKey`; paired with the `SPARKLE_PRIVATE_KEY` secret |
 
 Not ingredients: `build/*.sh`, `native-bootstrap/` and `components/clang22/` (the hand-moved
-compiler the Linux llvm22-dev build uses) are this repo's own recipe: a change there since the last
+bootstrap compiler) are this repo's own recipe: a change there since the last
 release is released by the push that brings it, as the next `-mavericks.N`.
 
-Patches (`patches/*.patch`, applied to the GPG-verified source by shipyard's `apply_patches.sh`,
-which `build/build-cross.sh`, `build/build-native.sh` and `build/build-linux.sh` all call: CI's native
-job unpacks its own copy of the tarball): upstream LLVM fixes the pinned version lacks, each rebased onto
-it and naming its upstream commit in its header, or Mavergreen's own fix where upstream has none yet:
+Release jobs use `build/apply-shared-patches.sh` on each GPG-verified source tree.
+Shipyard applies the Clang, lld and runtime changes. The pinned llvm22 supplies
+the LLVM changes from 0001, 0008, 0011, 0012 and 0013 and the fixes to the
+default target and host slice selection. The following list includes the patches
+retained for the older Mac build path.
+
 `0001-arm64e-x1-tbd.patch`, so ld64.lld reads macOS 27's SDK stubs (upstream's), and
 `0002-lld-weak-bindings-by-name.patch`, so 10.9's dyld coalesces weak symbols across images (ours, to
 offer upstream), and `0003-clang-catch-by-value-exn-alignment.patch`, so a caught `__int128` or
@@ -245,9 +247,7 @@ installs the guest's SDK for CI, and nothing of it ships.
 ## Conformance deviations
 
 - standalone-install-name:*/libcxx22/lib/libc++abi.1.dylib: absolute install name keeps one libc++abi per process (revisit: the Drydock C++-runtime checker ships, and shipyard's archive check calls it instead)
-- shipyard-cmake-only:build/build-linux.sh: the Linux host compiler bootstraps with the exact Ubuntu CMake locked in build/linux/packages.lock; the shipped CMake product currently has only Mac host binaries. Reconsider when a Linux CMake product is available.
 - shipyard-cmake-only:build/configure-linux.sh: configures that same locked Linux bootstrap with Ubuntu CMake; no Mac CMake binary can execute in the baseline container. Reconsider with a Linux CMake product.
-- shipyard-cmake-only:build/build-linux-dev.sh: builds the llvm22-dev linux-x86_64 libraries in the same locked container with its Ubuntu CMake. Reconsider with a Linux CMake product.
 - shipyard-cmake-only:build/configure-linux-dev.sh: configures that build with the same Ubuntu CMake. Reconsider with a Linux CMake product.
 - shipyard-cmake-only:build/build-libcxx-linux.sh: builds libcxx22's Linux shared libraries in the same locked container with its Ubuntu CMake. Reconsider with a Linux CMake product.
 - cxxabi:opt/mavergreen/libcxx22/lib/libc++abi.1.dylib: libcxx22's own libc++abi.1.dylib, the file its pkg installs, carried in its Linux archive because a Linux host installs that archive in place of the pkg's payload; exit: the pkg path's grandfathered cxxabi line retires, and this one with it
@@ -305,15 +305,12 @@ Machine-read by `artifact-facts.sh` as `- <check>:<glob> : <reason>` (one line e
 
 ### Linux host variant
 
-The Linux x86_64 tarball serves developers producing Mavericks artifacts on Linux.
-It shares this release's LLVM source, patches, Recaulk and target-file export; the SDK
-remains separately fetched. It ships clang, lld, the LLVM tools `build/build-linux.sh` names,
-libclang and its `clang-c` headers, and libLTO with `llvm-c/lto.h` (cctools' ld64 dlopens it;
-`tests/libLTO-test.sh`). Declared gap, queued as "one component set on every host": unlike
-the Mac pkgs it lacks libclang-cpp, the shared libc++ (it has libc++.a for Darwin targets only),
-a Linux-host libc++ (libcxx22's Linux archive carries one), lib/cmake, the rest of the include/{clang,llvm,llvm-c,lld} headers, llvm-symbolizer,
-llvm-cxxfilt, llvm-size, llvm-config, clang-format, clang-scan-deps and the analyzers, and no linux-arm64
-archive exists.
+The Linux x86_64 compiler archive requires the matching libcxx22 and pinned
+llvm22 products beside it. The compiler provides Clang and lld, libclang,
+libclang-cpp, target headers and runtimes. Relative links keep the existing
+LLVM tool and libLTO paths. `build/verify-linux-host.sh --siblings` checks
+the three prefixes together against the glibc 2.35 baseline. The Linux host
+uses libc++ and the system libgcc_s. The Mac SDK is fetched separately.
 
 `libcxx22-<version>-linux-x86_64.tar.gz` is libcxx22 for a Linux host (`build/build-libcxx-linux.sh`, then
 `build/package-libcxx-linux.sh` in collect): the libcxx22 pkg's tree (its manifest and the two Darwin dylibs,
@@ -333,11 +330,9 @@ pass std objects to each other on Linux links this one rather than carrying its 
 defines the generic_category guard) and two images agreeing on `generic_category()`; `--self` proves each
 check fails on a broken copy.
 
-`llvm22-dev-<version>-linux-x86_64.tar.gz` is a separate build (`build/build-linux-dev.sh`): the
-LLVM, clang and lld static libraries, headers, cmake modules and llvm-config for X86 and AArch64, built
-by the pinned clang22 (`components/clang22`) against a Linux-host libc++ 22.1.8, position-independent and
-without `_FORTIFY_SOURCE`, so they link into a program using its own libc++ (Mavergreen/zig's Linux
-build). The darwin dev tarballs use libc++ too; the Linux tools above use GCC 12 and libstdc++.
+`build/build-linux-dev.sh` packages the Clang and lld archives from the Linux
+host build together with LLVM archives and llvm-config from the pinned llvm22.
+Zig uses these static libraries with its own libc++.
 `tests/llvm-dev-linux-abi-test.sh` refuses libstdc++ symbols, fortified calls and glibc past 2.35. Host bootstrap inputs are locked in `build/linux/base-image`
 and `build/linux/packages.lock` (Ubuntu 22.04, GCC 12.3). Each locked version is installed as a .deb
 checked against the SHA256 in `build/linux/packages.debs`, which shipyard's `lock-debs.sh` reads from the
@@ -346,15 +341,13 @@ serve the file: the snapshot, the live archive's pool, or Launchpad, which keeps
 neither the live index dropping a locked version on its next update nor a snapshot outage fails the
 build. Moving the snapshot is a deliberate bump, with `packages.lock` and `packages.debs` regenerated.
 Shipyard's `apt-sources.sh` and `fetch-debs.sh` do this, staged into the build context with the TLS
-roots they verify each source against (`stage-apt-debs.sh`). This is an explicit initial
-Linux bootstrap exception to clang22 N−1: revisit once the first supported Linux clang22
-release is available. No Linux arm64 variant or distro package is shipped.
+roots they verify each source against (`stage-apt-debs.sh`). No Linux arm64 variant or distro package is shipped.
 
 ### LLVM development libraries (`llvm22-dev`)
 
 Every release also ships `llvm22-dev-<version>-darwin-arm64.tar.gz` and
 `llvm22-dev-<version>-darwin-x86_64.tar.gz`, both listed in its `SHA256SUMS`: the LLVM, clang and
-lld static libraries, headers, cmake modules and `llvm-config` out of the same build, packed by
+lld static libraries, headers, cmake modules and `llvm-config` from the split compiler and LLVM builds, packed by
 `build/package-llvm-dev.sh` (the arm64 one also carries the x86_64/10.9 `libc++.a` and its
 headers). They are for products that link LLVM statically, not for compiling with clang22; the
 Zig-for-Mavericks product downloads them from the clang22 release it pins and verifies them

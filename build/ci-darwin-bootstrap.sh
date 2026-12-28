@@ -10,7 +10,9 @@ asset="clang22-$version-linux-x86_64.tar.gz"
 archive="$RUNNER_TEMP/$asset"
 trap 'rm -f "$archive"' EXIT
 shipyard_curl "https://github.com/Mavergreen/clang-22/releases/download/$version/$asset" "$archive"
-printf '%s  %s\n' cee5c7fbe93d65579417e6b297881f6fc6d9f519acda2804f1fe4a01a4c0f60a "$archive" | sha256sum -c -
+read -r digest filename <components/clang22/linux-sha256
+[ "$filename" = "$asset" ] || { echo "bootstrap checksum does not name $asset" >&2; exit 1; }
+printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
 
 root="$RUNNER_TEMP/clang-bootstrap"
 mkdir "$root"
