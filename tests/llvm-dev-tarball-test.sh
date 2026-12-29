@@ -142,8 +142,13 @@ if sh "$PKG" "$stage" linux-x86_64 "$T/invalid" "$llvm" > "$T/error" 2>&1; then
   fail "accepted Darwin LLVM in Linux archive"
 fi
 grep -q x86_64-unknown-linux-gnu "$T/error" || fail "expected Linux prefix diagnosis"
+mkdir -p "$T/candidate/libcxx22/lib"
+cp -R "$llvm" "$T/candidate/llvm22"
+for lib in libc++ libc++abi; do
+  echo "candidate $lib" > "$T/candidate/libcxx22/lib/$lib.1.dylib"
+done
 for platform in linux-x86_64 darwin-arm64; do
-  prefix=$llvm
+  prefix=$T/candidate/llvm22
   if [ "$platform" = linux-x86_64 ]; then prefix=$linux; fi
   LLVM_LIPO="$T/lipo" sh "$PKG" "$stage" "$platform" "$T/out" "$prefix" >/dev/null
   mkdir "$T/$platform"
@@ -157,7 +162,7 @@ for platform in linux-x86_64 darwin-arm64; do
 done
 grep -q arm64 "$tree/lib/libLLVMCore.a" || fail "universal LLVM library was not thinned"
 for lib in libc++ libc++abi; do
-  [ -f "$tree/lib/$lib.1.dylib" ] || fail "missing Darwin $lib"
+  grep -Fxq "candidate $lib" "$tree/lib/$lib.1.dylib" || fail "wrong Darwin $lib input"
   [ -f "$T/linux-x86_64/llvm22-dev/lib/$lib.so.1" ] || fail "missing Linux $lib"
 done
 ln -s "$llvm/include/llvm-c/Core.h" "$stage/include/clang-c/escape.h"

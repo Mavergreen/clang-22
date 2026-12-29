@@ -77,7 +77,13 @@ copy_llvm "$LLVM_PREFIX/bin/llvm-config" "$D/bin/llvm-config"
 if [ "$split" = yes ]; then
   [ ! -L "$D/bin/llvm-config" ] || { echo "expected a regular llvm-config" >&2; exit 1; }
   chmod 755 "$D/bin/llvm-config"
-  runtime=$STAGE/../libcxx22/lib
+  # spec: tests/llvm-dev-tarball-test.sh -- the Mac package inputs pair
+  #       LLVM with this release's runtime. The build stage holds the bootstrap.
+  if [ "$OS" = darwin ]; then
+    runtime=$LLVM_PREFIX/../libcxx22/lib
+  else
+    runtime=$STAGE/../libcxx22/lib
+  fi
   for lib in libc++ libc++abi; do
     if [ "$OS" = darwin ]; then
       copy_llvm "$runtime/$lib.1.dylib" "$D/lib/$lib.1.dylib"
