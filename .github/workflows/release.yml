@@ -62,6 +62,7 @@ jobs:
       publish: ${{ steps.tag.outputs.publish }}
       mode: ${{ steps.tag.outputs.mode }}
       dev: ${{ steps.tag.outputs.dev }}
+      apple: ${{ steps.tag.outputs.apple }}
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }   # the -mavericks.N tags the version counts
@@ -102,6 +103,11 @@ jobs:
               fi
             fi
           fi
+          apple=no
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && ! git diff --quiet "$PR_BASE" "$GITHUB_SHA" -- build/test-installed-apple-silicon.sh; then
+            apple=yes
+          fi
+          echo "apple=$apple" >> "$GITHUB_OUTPUT"
           { echo "tag=$t"; echo "publish=$pub"; echo "mode=$mode"; echo "dev=$dev"; } >> "$GITHUB_OUTPUT"
           echo "version=$t publish=$pub mode=$mode dev=$dev"
 
@@ -599,12 +605,16 @@ jobs:
       !cancelled() && needs.tests.result == 'success'
       && needs.build-cross.result == 'success' && needs.build-native.result == 'success'
       && needs.build-linux.result == 'success' && needs.build-libcxx-linux.result == 'success'
-      && (needs.on-apple-silicon.result == 'success' || (needs.on-apple-silicon.result == 'skipped' && needs.version-check.outputs.publish != 'yes'))
+      && (needs.version-check.outputs.apple == 'yes' || needs.on-apple-silicon.result == 'success'
+          || (needs.on-apple-silicon.result == 'skipped' && needs.version-check.outputs.publish != 'yes'))
     runs-on: ubuntu-latest   # spec: 2026-10-24 macOS runner exit -- signing, feeds and conformance are host-agnostic (shipyard publishes the same steps from Linux)
     outputs:
       version: ${{ needs.build-cross.outputs.version }}
       publish: ${{ needs.build-cross.outputs.publish }}
     steps:
+      - name: Require Apple Silicon verification on installer test changes
+        if: needs.version-check.outputs.apple == 'yes' && needs.on-apple-silicon.result != 'success'
+        run: exit 1
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
 
@@ -885,11 +895,11 @@ jobs:
                 CC=$I/clang22/bin/clang CXX=$I/clang22/bin/clang++ sh "tests/$t-test.sh"
             done
 
-  # Only a publishing run spends this macOS job: Renovate PRs and pushes to main publish nothing here
-  # (a pin bump dispatches the release, which runs it). publish needs it, so no release skips it.
+  # spec: tests/split-release-test.sh -- exercise changes to the installed-toolchain
+  #       test on Apple Silicon before merging. Every publication also runs it.
   on-apple-silicon:
     needs: [version-check, build-cross, on-mavericks]
-    if: needs.version-check.outputs.publish == 'yes'
+    if: needs.version-check.outputs.publish == 'yes' || needs.version-check.outputs.apple == 'yes'
     runs-on: macos-26
     timeout-minutes: 35
     permissions: { contents: read }
