@@ -21,10 +21,19 @@ pkgutil --pkg-info "$id"
 export TC=/usr/local/mavergreen/clang22-cross
 export OTOOL="$TC/bin/llvm-otool" NM="$TC/bin/llvm-nm" LIPO="$TC/bin/llvm-lipo"
 [ "$(cd "$TC/SDKs/MacOSX10.9.sdk" && pwd -P)" = /usr/local/mavergreen/sdk10-9/SDKs/MacOSX10.9.sdk ]
-for binary in clang ld64.lld llvm-nm; do
+for binary in clang ld64.lld; do
   "$TC/bin/$binary" --version
   codesign --verify --verbose=2 "$TC/bin/$binary"
 done
+
+signature_check="$(mktemp -d "${TMPDIR:-/tmp}/clang22-updater.XXXXXX")"
+trap 'rm -rf "$signature_check"' EXIT
+# platform: llvm22 .7's llvm-nm has LC_CODE_SIGNATURE only on arm64
+#           (llvm-lipo -thin for each arch, then llvm-otool -l on each output).
+"$NM" --version
+"$LIPO" "$NM" -verify_arch x86_64 arm64
+"$LIPO" -thin arm64 "$NM" -output "$signature_check/llvm-nm"
+codesign --verify --verbose=2 "$signature_check/llvm-nm"
 
 # libcxx22's pkg is universal (QUEUE 371): it installs with no Rosetta, so before it is ensured below,
 # and its updater carries an arm64 slice at 11.0 that runs natively.
@@ -64,8 +73,6 @@ LIBCXX_ARCH=arm64 LIBCXX_LIB=/usr/local/mavergreen/libcxx22/lib sh tests/libcxx-
 
 updater='/Library/Application Support/Mavergreen/clang22-cross-updater.app/Contents/MacOS/clang22-cross-updater'
 # Check the linker's Mach-O signature outside the bundle resource-seal context.
-signature_check="$(mktemp -d "${TMPDIR:-/tmp}/clang22-updater.XXXXXX")"
-trap 'rm -rf "$signature_check"' EXIT
 cp "$updater" "$signature_check/"
 codesign --verify --verbose=2 "$signature_check/${updater##*/}"
 "$OTOOL" -L "$updater" | sed '1d' | tee installed-updater.deps
