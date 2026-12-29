@@ -1,9 +1,9 @@
 #!/bin/sh
 # platform: host-agnostic -- reads ELF archives with clang22's own llvm tools, so it runs where the
-#           Linux stage is (build-linux-dev.sh); the self-check needs Linux, clang22 and g++
-#   usage: llvm-dev-linux-abi-test.sh STAGE CLANG22   check an installed llvm22-dev linux stage
-#          llvm-dev-linux-abi-test.sh --self CLANG22 LIBCXX   prove the checks on tiny objects
-# The linux-x86_64 llvm22-dev archives must link into zig's Linux build, which brings its own libc++
+#           Linux stage is (rehearse-linux.sh); the self-check needs Linux, clang22 and g++
+#   usage: static-linux-abi-test.sh LLVM TOOLS CLANG   check both installed prefixes
+#          static-linux-abi-test.sh --self CLANG22 LIBCXX   prove the checks on tiny objects
+# The Linux host static libraries must link into zig's Linux build, which brings its own libc++
 # 22.1.8 (std::__1, ABI v1) and its own glibc 2.35 stubs:
 #   - every member is x86_64 ELF;
 #   - no libstdc++ symbol (std::__cxx11, __gnu_cxx, std::__throw_*), and std::__1 present;
@@ -11,16 +11,17 @@
 #   - llvm-config, the one executable, needs no GLIBC_ version past 2.35;
 #   - LLVMConfig.cmake states LLVM_TARGETS_TO_BUILD, LLVM_ENABLE_ZLIB and LLVM_ENABLE_ZSTD (zig reads them).
 set -eu
-# SKIP (77) when the runner calls it bare: build-linux-dev.sh passes a stage (or --self) and the toolchain.
+# SKIP (77) when the runner calls it bare: rehearse-linux.sh passes a stage (or --self) and the toolchain.
 [ $# -gt 0 ] || { echo "no stage given -- skipping"; exit 77; }
-fail() { echo "FAIL llvm-dev-linux-abi: $*" >&2; exit 1; }
+fail() { echo "FAIL static-linux-abi: $*" >&2; exit 1; }
 
-check() {  # STAGE CLANG22 -> 0 or a FAIL line and 1
+check() {  # LLVM TOOLS [CLANG] -> 0 or a FAIL line and 1
   S="$1"; NM="$2/bin/llvm-nm"; RO="$2/bin/llvm-readobj"
   T="$(mktemp -d "${TMPDIR:-/tmp}/abi.XXXXXX")"
-  set -- "$S"/lib/libLLVM*.a "$S"/lib/libclang*.a "$S"/lib/liblld*.a
+  clang=${3:-$S}
+  set -- "$S"/lib/libLLVM*.a "$clang"/lib/libclang*.a "$clang"/lib/liblld*.a
   n=0; for a in "$@"; do [ -f "$a" ] && n=$((n + 1)); done
-  [ "$n" -gt 0 ] || { rm -rf "$T"; echo "FAIL llvm-dev-linux-abi: no LLVM/clang/lld archives under $S/lib" >&2; return 1; }
+  [ "$n" -gt 0 ] || { rm -rf "$T"; echo "FAIL static-linux-abi: no LLVM/clang/lld archives under $S/lib" >&2; return 1; }
   for a in "$@"; do [ -f "$a" ] && "$NM" -P --no-sort "$a" 2>/dev/null; done | awk 'NF >= 2 { print $1 }' > "$T/syms"
   bad=""
   # platform: an object assembled for clang22's default (Darwin) target lands in an archive unnoticed
@@ -46,11 +47,11 @@ check() {  # STAGE CLANG22 -> 0 or a FAIL line and 1
     done
   else bad="$bad; no lib/cmake/llvm/LLVMConfig.cmake"; fi
   rm -rf "$T"
-  [ -z "$bad" ] || { echo "FAIL llvm-dev-linux-abi: $S${bad}" >&2; return 1; }
+  [ -z "$bad" ] || { echo "FAIL static-linux-abi: $S${bad}" >&2; return 1; }
 }
 
 if [ "${1:-}" = --self ]; then
-  [ $# -eq 3 ] || { echo 'usage: llvm-dev-linux-abi-test.sh --self CLANG22 LIBCXX' >&2; exit 2; }
+  [ $# -eq 3 ] || { echo 'usage: static-linux-abi-test.sh --self CLANG22 LIBCXX' >&2; exit 2; }
   CL="$2"; LX="$3"; W="$(mktemp -d "${TMPDIR:-/tmp}/abi-self.XXXXXX")"; trap 'rm -rf "$W"' EXIT
   printf '#include <string>\n#include <cstring>\nstd::string f(const char *s) { char b[8]; strcpy(b, s); return b; }\n' > "$W/a.cpp"
   mk() {  # NAME then compile flags: a fake stage holding libLLVMFake.a and a matching LLVMConfig.cmake
@@ -72,8 +73,8 @@ if [ "${1:-}" = --self ]; then
   if check "$W/macho" "$CL" 2>/dev/null; then fail "an archive with a Mach-O member passed"; fi
   sed '/LLVM_ENABLE_ZSTD/d' "$W/good/lib/cmake/llvm/LLVMConfig.cmake" > "$W/x" && mv "$W/x" "$W/good/lib/cmake/llvm/LLVMConfig.cmake"
   if check "$W/good" "$CL" 2>/dev/null; then fail "a stage without set(LLVM_ENABLE_ZSTD) passed"; fi
-  echo "PASS llvm-dev-linux-abi-test (self)"; exit 0
+  echo "PASS static-linux-abi-test (self)"; exit 0
 fi
-[ $# -eq 2 ] || { echo 'usage: llvm-dev-linux-abi-test.sh STAGE CLANG22 | --self CLANG22 LIBCXX' >&2; exit 2; }
-check "$1" "$2" || exit 1
-echo "PASS llvm-dev-linux-abi-test"
+[ $# -eq 3 ] || { echo 'usage: static-linux-abi-test.sh LLVM TOOLS CLANG | --self CLANG22 LIBCXX' >&2; exit 2; }
+check "$1" "$2" "$3" || exit 1
+echo "PASS static-linux-abi-test"

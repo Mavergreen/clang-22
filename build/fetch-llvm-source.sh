@@ -3,7 +3,7 @@
 #   usage: fetch-llvm-source.sh WORK
 #          Fetches this release's llvm-project source into WORK (kept across runs), verifies its LLVM
 #          release signature, unpacks it fresh, applies patches/, and prints the source directory.
-#          build-linux.sh and build-linux-dev.sh both build from it.
+#          build-linux.sh builds from it.
 set -eu
 [ $# -eq 1 ] || { echo 'usage: fetch-llvm-source.sh WORK' >&2; exit 2; }
 WORK="$1"
