@@ -35,4 +35,6 @@ done
 sh "$HERE/render-linux-manifest.sh" "$TC"
 sh "$HERE/package-linux.sh" "$TC" "$WORK/linux-dist"
 
-if [ "${BUILD_DEV:-no}" = yes ]; then sh "$HERE/build-linux-dev.sh"; fi
+llvm="$CLANG22_SPLIT_ROOT/llvm22/x86_64-unknown-linux-gnu"
+sh "$HERE/../tests/static-inputs-test.sh" "$TC" "$llvm"
+sh "$HERE/../tests/static-linux-abi-test.sh" "$llvm" /bootstrap "$TC"

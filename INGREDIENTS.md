@@ -248,9 +248,7 @@ installs the guest's SDK for CI, and nothing of it ships.
 
 - standalone-install-name:*/libcxx22/lib/libc++abi.1.dylib: absolute install name keeps one libc++abi per process (revisit: the Drydock C++-runtime checker ships, and shipyard's archive check calls it instead)
 - shipyard-cmake-only:build/configure-linux.sh: configures that same locked Linux bootstrap with Ubuntu CMake; no Mac CMake binary can execute in the baseline container. Reconsider with a Linux CMake product.
-- shipyard-cmake-only:build/configure-linux-dev.sh: configures that build with the same Ubuntu CMake. Reconsider with a Linux CMake product.
 - shipyard-cmake-only:build/build-libcxx-linux.sh: builds libcxx22's Linux shared libraries in the same locked container with its Ubuntu CMake. Reconsider with a Linux CMake product.
-- cxxabi:llvm22-dev/lib/libc++abi.1.dylib: the matching host slice of this release's libcxx22, required by the adjacent libc++.1.dylib for the standalone llvm-config in the Mac development archive; exit: remove when Zig switches to the installed llvm22 and these archives retire
 - cxxabi:opt/mavergreen/libcxx22/lib/libc++abi.1.dylib: libcxx22's own libc++abi.1.dylib, the file its pkg installs, carried in its Linux archive because a Linux host installs that archive in place of the pkg's payload; exit: the pkg path's grandfathered cxxabi line retires, and this one with it
 - arm64:usr/local/mavergreen/libcxx22/lib/*.dylib: remill and baude lift natively on Apple Silicon, so the chain (llvm22, QUEUE 372) needs the family's one libc++ for arm64 (QUEUE 371); revisit if remill drops its arm64 slice or Rosetta lifting is ruled good enough
 - arm64:opt/mavergreen/libcxx22/lib/*.dylib: the same fat dylibs, carried in libcxx22's Linux archive in place of the pkg's payload; retires with the line above
@@ -331,10 +329,12 @@ pass std objects to each other on Linux links this one rather than carrying its 
 defines the generic_category guard) and two images agreeing on `generic_category()`; `--self` proves each
 check fails on a broken copy.
 
-`build/build-linux-dev.sh` packages the Clang and lld archives from the Linux
-host build together with LLVM archives and llvm-config from the pinned llvm22.
-Zig uses these static libraries with its own libc++.
-`tests/llvm-dev-linux-abi-test.sh` refuses libstdc++ symbols, fortified calls and glibc past 2.35. Host bootstrap inputs are locked in `build/linux/base-image`
+Zig takes static Clang and lld libraries from the compiler package and LLVM libraries
+from its pinned llvm22 sibling. `tests/static-inputs-test.sh` checks both prefixes on
+all three hosts. `tests/static-linux-abi-test.sh` checks the Linux archives for
+libstdc++ symbols and fortified calls, and llvm-config for glibc past 2.35.
+
+Host bootstrap inputs are locked in `build/linux/base-image`
 and `build/linux/packages.lock` (Ubuntu 22.04, GCC 12.3). Each locked version is installed as a .deb
 checked against the SHA256 in `build/linux/packages.debs`, which shipyard's `lock-debs.sh` reads from the
 signed index of Ubuntu's snapshot archive at the timestamp in `build/linux/apt-snapshot`. Any source may
@@ -343,13 +343,3 @@ neither the live index dropping a locked version on its next update nor a snapsh
 build. Moving the snapshot is a deliberate bump, with `packages.lock` and `packages.debs` regenerated.
 Shipyard's `apt-sources.sh` and `fetch-debs.sh` do this, staged into the build context with the TLS
 roots they verify each source against (`stage-apt-debs.sh`). No Linux arm64 variant or distro package is shipped.
-
-### LLVM development libraries (`llvm22-dev`)
-
-Every release also ships `llvm22-dev-<version>-darwin-arm64.tar.gz` and
-`llvm22-dev-<version>-darwin-x86_64.tar.gz`, both listed in its `SHA256SUMS`: the LLVM, clang and
-lld static libraries, headers, cmake modules and `llvm-config` from the split compiler and LLVM builds, packed by
-`build/package-llvm-dev.sh` (the arm64 one also carries the x86_64/10.9 `libc++.a` and its
-headers). They are for products that link LLVM statically, not for compiling with clang22; the
-Zig-for-Mavericks product downloads them from the clang22 release it pins and verifies them
-against that release's `SHA256SUMS`. They are not a pkg and have no updater feed.
